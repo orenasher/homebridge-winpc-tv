@@ -2,7 +2,7 @@
   "pluginAlias": "WinPCTV",
   "pluginType": "platform",
   "singular": true,
-  "headerDisplay": "Exposes a single Windows PC as a HomeKit Television accessory. Turns on via Wake-on-LAN (with automatic retries) and off/restart/sleep via Airytec Switch Off.",
+  "headerDisplay": "Exposes a single Windows PC as a HomeKit Television accessory. Turns on via Wake-on-LAN (with automatic retries) and off/restart/sleep via Airytec Switch Off.\n\n💬 **Apple Home Israel community on WhatsApp:** [👥 Join the community](https://chat.whatsapp.com/CeHGsakbDbu6c12ygPSpp5) · [📢 Follow the channel](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M)\n\n💬 **קהילת בית חכם בוואטסאפ:** [👥 הצטרפו לקהילה](https://chat.whatsapp.com/CeHGsakbDbu6c12ygPSpp5) · [📢 עקבו אחרי הערוץ](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M)",
   "schema": {
     "type": "object",
     "properties": {
