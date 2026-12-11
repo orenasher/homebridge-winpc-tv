@@ -1,5 +1,10 @@
 # Changelog · מה חדש
 
+## 1.1.12
+
+- 🎨 **A nicer community banner in the settings screen** – the links at the top of the settings are now colorful buttons instead of plain text, led by a big **Follow the WhatsApp channel** button, with the WhatsApp community, Facebook group and page, and Telegram below it. Nothing changes in how the plugin works.
+- 🎨 **באנר קהילה יפה יותר במסך ההגדרות** – הקישורים בראש ההגדרות הם עכשיו כפתורים צבעוניים במקום טקסט רגיל, ובראשם כפתור גדול **עקבו אחרי ערוץ הוואטסאפ**, ומתחתיו הקהילה בוואטסאפ, הקבוצה והדף בפייסבוק והטלגרם. בפעולת הפלאגין לא השתנה כלום.
+
 ## 1.1.11
 
 - 📢 **A new look for the community links** – a fresh banner at the top of the settings screen and in the guide, led by the **Apple Home Israel WhatsApp channel** (new plugins and updates are posted there first), plus the WhatsApp community, the Facebook group and page, and Telegram. Nothing changes in how the plugin works.

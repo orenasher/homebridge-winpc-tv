@@ -1,8 +1,9 @@
 {
   "pluginAlias": "WinPCTV",
   "pluginType": "platform",
+  "customUi": true,
   "singular": true,
-  "headerDisplay": "📢 **[Follow the Apple Home Israel WhatsApp channel](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M)** – new plugins and updates first · 👥 [WhatsApp community](https://chat.whatsapp.com/CeHGsakbDbu6c12ygPSpp5) · 👍 [Facebook group](https://www.facebook.com/share/g/1DbzBW7MWB/) · 📘 [Facebook page](https://www.facebook.com/share/18DkzAx47R/) · ✈️ [Telegram](https://t.me/homekitisrael)\n\n📢 **[עקבו אחרי ערוץ הוואטסאפ של בית חכם](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M)** – פלאגינים חדשים ועדכונים קודם כל שם · 👥 [קהילה בוואטסאפ](https://chat.whatsapp.com/CeHGsakbDbu6c12ygPSpp5) · 👍 [קבוצה בפייסבוק](https://www.facebook.com/share/g/1DbzBW7MWB/) · 📘 [דף בפייסבוק](https://www.facebook.com/share/18DkzAx47R/) · ✈️ [טלגרם](https://t.me/homekitisrael)\n\n---\n\nExposes a single Windows PC as a HomeKit Television accessory. Turns on via Wake-on-LAN (with automatic retries) and off/restart/sleep via Airytec Switch Off.",
+  "headerDisplay": "Exposes a single Windows PC as a HomeKit Television accessory. Turns on via Wake-on-LAN (with automatic retries) and off/restart/sleep via Airytec Switch Off.",
   "schema": {
     "type": "object",
     "properties": {
@@ -127,6 +128,5 @@
         "wolBootWaitMs"
       ]
     }
-  ],
-  "footerDisplay": "**📰 What's new in v1.1.11**\n\n- 📢 **A new look for the community links** – a fresh banner at the top of the settings screen and in the guide, led by the **Apple Home Israel WhatsApp channel** (new plugins and updates are posted there first), plus the WhatsApp community, the Facebook group and page, and Telegram. Nothing changes in how the plugin works.\n\n**📰 מה חדש בגרסה 1.1.11**\n\n- 📢 **עיצוב חדש לקישורי הקהילה** – באנר חדש בראש מסך ההגדרות ובמדריך, ובמרכזו **ערוץ הוואטסאפ של בית חכם – Apple Home Israel** (פלאגינים חדשים ועדכונים מתפרסמים שם קודם), ולצידו הקהילה בוואטסאפ, הקבוצה והדף בפייסבוק והטלגרם. בפעולת הפלאגין לא השתנה כלום."
+  ]
 }

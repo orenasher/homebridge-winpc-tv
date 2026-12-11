@@ -1,7 +1,7 @@
 {
   "displayName": "Homebridge WinPC TV",
   "name": "homebridge-winpc-tv",
-  "version": "1.1.11",
+  "version": "1.1.12",
   "description": "Exposes a Windows PC as a single HomeKit Television accessory: turns it on with Wake-on-LAN and off/status via Airytec Switch Off's web interface. No separate helper script needed.",
   "license": "MIT",
   "main": "index.js",
@@ -26,7 +26,9 @@
   "bugs": {
     "url": "https://github.com/orenasher/homebridge-winpc-tv/issues"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.0.0"
+  },
   "funding": [
     {
       "type": "paypal",
