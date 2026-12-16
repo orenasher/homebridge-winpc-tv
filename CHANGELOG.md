@@ -1,5 +1,20 @@
 # Changelog · מה חדש
 
+## 2.0.0
+
+- ✨ **Three real states in Apple Home:** fully off = TV off; awake = TV on with input **Windows**; asleep (screen off or Windows sleep) = TV on with input **Sleep**.
+- 🖥️ **Windows helper** (one PowerShell file) replaces Airytec Switch Off. Install it with a single command that the plugin prints in the Homebridge log.
+- 🎛️ **Controls as TV inputs:** Sleep, Restart, Hibernate, Lock, plus your own **apps** (Steam, Chrome, any program or link).
+- 🔊 **Volume and mute** with the iPhone volume buttons, and a **media remote** (play/pause, next/previous, arrows, select, back).
+- ⏻ Turning the TV off in Home shuts down or hibernates the PC (your choice). Turning off a sleeping PC wakes it first, then shuts it down.
+- ♻️ The old Airytec mode still works: existing configs keep running with no changes, and the accessory stays the same one in Home (no re-pairing).
+- ✨ **שלושה מצבים אמיתיים ב-Apple Home:** כבוי לגמרי = הטלוויזיה כבויה; ער = טלוויזיה דולקת בכניסה **Windows**; ישן (מסך כבוי או שינה של Windows) = טלוויזיה דולקת בכניסה **Sleep**.
+- 🖥️ **סקריפט Windows** (קובץ PowerShell אחד) מחליף את Airytec Switch Off. מתקינים אותו בפקודה אחת שהפלאגין מדפיס ביומן של Homebridge.
+- 🎛️ **שליטה ככניסות בטלוויזיה:** שינה, הפעלה מחדש, תרדמת, נעילה, ובנוסף **אפליקציות** משלכם (Steam, Chrome, כל תוכנה או קישור).
+- 🔊 **עוצמת קול והשתקה** מכפתורי העוצמה באייפון, ו**שלט מדיה** (ניגון והשהיה, הבא וקודם, חיצים, אישור וחזרה).
+- ⏻ כיבוי הטלוויזיה ב-Home מכבה את המחשב או שולח אותו לתרדמת (לבחירתכם). כיבוי של מחשב ישן מעיר אותו קודם ואז מכבה.
+- ♻️ מצב Airytec הישן עדיין עובד: הגדרות קיימות ממשיכות לעבוד בלי שינוי, והאביזר נשאר אותו אביזר ב-Home (בלי התאמה מחדש).
+
 ## 1.1.12
 
 - 🎨 **A nicer community banner in the settings screen** – the links at the top of the settings are now colorful buttons instead of plain text, led by a big **Follow the WhatsApp channel** button, with the WhatsApp community, Facebook group and page, and Telegram below it. Nothing changes in how the plugin works.

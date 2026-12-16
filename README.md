@@ -1,10 +1,11 @@
-<p align="center"><img src="icon-512.png" width="120" alt=""></p>
+# Homebridge WinPC TV
 
-# homebridge-winpc-tv
+Your Windows PC as a **HomeKit Television**: Wake-on-LAN to turn it on, and a small **Windows helper** that reports whether the PC is **awake, asleep or off** and lets you control it from Apple Home.
 
-[![Donate](https://img.shields.io/badge/Donate-PayPal-blue?logo=paypal)](https://paypal.me/orenasher)
 
-Windows PC as a single HomeKit Television accessory. Wake-on-LAN to turn on, Airytec Switch Off for shutdown/status. No external npm dependencies, no separate helper script.
+[English](#english) · [עברית](#עברית)
+
+---
 
 <!-- community-links:start -->
 <div align="center">
@@ -28,23 +29,93 @@ Windows PC as a single HomeKit Television accessory. Wake-on-LAN to turn on, Air
 </div>
 <!-- community-links:end -->
 
-## Install
+## English
 
-sudo npm install -g homebridge-winpc-tv --unsafe-perm
-sudo systemctl restart homebridge
+### What you get
+| State of the PC | What Apple Home shows |
+|---|---|
+| Fully off (shut down / hibernated) | TV **off** |
+| Awake | TV **on**, input **Windows** |
+| Asleep (Windows sleep or screen off) | TV **on**, input **Sleep** |
 
+Inputs are also buttons: **Sleep**, **Restart**, **Hibernate**, **Lock**, and your own **apps**. The iPhone volume buttons control volume and mute. The Remote in Control Center sends play/pause, next/previous, arrows, select and back to the PC.
 
-> 📢 **Stay updated:** [follow the WhatsApp channel](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M) for new plugins and updates first. Need help? Ask in the [WhatsApp community](https://chat.whatsapp.com/CeHGsakbDbu6c12ygPSpp5), the [Facebook group](https://www.facebook.com/share/g/1DbzBW7MWB/) or on [Telegram](https://t.me/homekitisrael).
+### Step by step
+1. **Install the plugin** in Homebridge UI (search `homebridge-winpc-tv`), or run `sudo npm install -g homebridge-winpc-tv --unsafe-perm`.
+2. **Configure it** (Plugins > Homebridge WinPC TV > Settings): name, the PC's **MAC address** and a **fixed IP address**. Save and restart Homebridge.
+3. **Add the TV** in the Home app: Add Accessory > More options, choose the TV and use the Homebridge pairing code. (Existing users upgrading from 1.x keep the same accessory.)
+4. **Install the Windows helper.** Open the Homebridge log. It prints a line like:
+   `irm "http://192.168.1.5:8766/install.ps1?key=..." | iex`
+   On the PC, right-click Start, choose **Terminal (Admin)** or **Windows PowerShell (Admin)**, paste that line and press Enter. It downloads the helper, opens the firewall for the local network only, and starts it at every sign-in.
+5. **Check:** the TV in Home should show the real state. Put the PC to sleep from the Sleep input and watch it change.
 
-## Config example (platforms array in config.json)
+📢 **Stay updated:** follow the [WhatsApp channel](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M) for new plugins and updates.
 
-platform: WinPCTV, devices: [{name, mac, ip, httpPort, username, password, pollInterval}]
+### Windows settings that matter
+- **Wake-on-LAN:** enable it in the BIOS and in the network adapter (Power Management: "Allow this device to wake the computer" and "Only allow a magic packet").
+- **Waking from sleep needs the network to stay alive.** If waking fails, in the adapter's Advanced tab enable *Wake on Magic Packet*.
+- **Turning on from fully off** needs Windows to sign in by itself, because the helper starts at sign-in (use automatic sign-in, or accept that the helper starts after you sign in).
+- A PC that is **asleep cannot answer**, so Home keeps "Sleep" until the PC reports it woke up or shut down. If you hibernate by hand and Home still says Sleep, set **Treat long sleep as OFF** in Advanced.
 
-See config.schema.json for all fields and their defaults.
+### Apps as inputs
+In settings add apps (name + program path or a link like `steam://open/bigpicture`). Run the install command again after changing apps.
 
-## Support
+### Old Airytec mode
+Configs from 1.x that have a username keep working in the old mode (two states only). To move to the helper, set **Mode** to *Windows helper*, restart, run the install command, and you can uninstall Airytec.
 
-If this plugin saves you time, you can buy me a coffee: [paypal.me/orenasher](https://paypal.me/orenasher). Thank you!
+### Remove the helper
+`irm "http://HOMEBRIDGE_IP:8766/uninstall.ps1?key=YOUR_KEY" | iex` in an Administrator PowerShell.
+
+### Security
+The helper only accepts requests with the secret key and only from your local network. Do not expose ports 8765/8766 to the internet.
+
+### Support
+Free and made with love. If it helps you, [PayPal](https://paypal.me/orenasher) is appreciated. Questions? Join the WhatsApp channel and community above.
+
+---
+
+## עברית
+
+### מה מקבלים
+| מצב המחשב | מה מוצג ב-Apple Home |
+|---|---|
+| כבוי לגמרי (כיבוי / תרדמת) | טלוויזיה **כבויה** |
+| ער | טלוויזיה **דולקת**, כניסה **Windows** |
+| ישן (שינה של Windows או מסך כבוי) | טלוויזיה **דולקת**, כניסה **Sleep** |
+
+גם הכניסות הן כפתורים: **Sleep**, **Restart**, **Hibernate**, **Lock** ו**אפליקציות** משלכם. כפתורי עוצמת הקול באייפון שולטים בעוצמה ובהשתקה. השלט במרכז הבקרה שולח למחשב ניגון/השהיה, הבא/קודם, חיצים, אישור וחזרה.
+
+### שלב אחרי שלב
+1. **התקינו את הפלאגין** ב-Homebridge UI (חפשו `homebridge-winpc-tv`), או הריצו `sudo npm install -g homebridge-winpc-tv --unsafe-perm`.
+2. **הגדירו** (Plugins > Homebridge WinPC TV > Settings): שם, **כתובת MAC** של המחשב ו**כתובת IP קבועה**. שמרו והפעילו מחדש את Homebridge.
+3. **הוסיפו את הטלוויזיה** באפליקציית Home: הוספת אביזר > אפשרויות נוספות, בחרו את הטלוויזיה והזינו את קוד ההתאמה של Homebridge. (מי שמשדרג מגרסה 1.x נשאר עם אותו אביזר.)
+4. **התקינו את סקריפט ה-Windows.** פתחו את היומן של Homebridge. תופיע שורה כזו:
+   `irm "http://192.168.1.5:8766/install.ps1?key=..." | iex`
+   במחשב: קליק ימני על כפתור ההתחלה, **Terminal (Admin)** או **Windows PowerShell (Admin)**, הדביקו את השורה ולחצו Enter. הסקריפט יורד, פותח את חומת האש לרשת הביתית בלבד, ומתחיל לרוץ בכל כניסה למחשב.
+5. **בדיקה:** הטלוויזיה ב-Home אמורה להראות את המצב האמיתי. שלחו את המחשב לשינה מהכניסה Sleep וראו שהסטטוס מתעדכן.
+
+📢 **רוצים להתעדכן?** עקבו אחרי [ערוץ הוואטסאפ](https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M) לפלאגינים חדשים ועדכונים.
+
+### הגדרות Windows שחשובות
+- **Wake-on-LAN:** להפעיל ב-BIOS ובכרטיס הרשת (ניהול צריכת חשמל: "Allow this device to wake the computer" ו-"Only allow a magic packet").
+- **התעוררות משינה דורשת שהרשת תישאר חיה.** אם ההתעוררות לא עובדת, בלשונית Advanced של כרטיס הרשת הפעילו *Wake on Magic Packet*.
+- **הדלקה ממצב כבוי לגמרי** דורשת ש-Windows תיכנס לחשבון לבד, כי הסקריפט מתחיל בכניסה (הפעילו כניסה אוטומטית, או שהסקריפט יתחיל רק אחרי שתיכנסו).
+- מחשב **ישן לא יכול לענות**, ולכן Home נשאר ב-Sleep עד שהמחשב מדווח שהתעורר או כבה. אם עשיתם תרדמת ידנית ו-Home עדיין אומר Sleep, הגדירו ב-Advanced **שינה ארוכה נחשבת כבוי**.
+
+### אפליקציות ככניסות
+בהגדרות מוסיפים אפליקציות (שם + נתיב לתוכנה או קישור כמו `steam://open/bigpicture`). אחרי שינוי אפליקציות מריצים שוב את פקודת ההתקנה.
+
+### מצב Airytec הישן
+הגדרות מגרסה 1.x עם שם משתמש ממשיכות לעבוד במצב הישן (שני מצבים בלבד). למעבר לסקריפט: בחרו ב-**Mode** את *Windows helper*, הפעילו מחדש, הריצו את פקודת ההתקנה, ואז אפשר להסיר את Airytec.
+
+### הסרת הסקריפט
+`irm "http://כתובת_HOMEBRIDGE:8766/uninstall.ps1?key=המפתח_שלכם" | iex` ב-PowerShell כמנהל.
+
+### אבטחה
+הסקריפט מקבל רק בקשות עם המפתח הסודי ורק מהרשת הביתית. אל תפתחו את פורטים 8765/8766 לאינטרנט.
+
+### תמיכה
+חינמי ונעשה באהבה. אם זה עוזר לכם, תרומה ב-[PayPal](https://paypal.me/orenasher) תתקבל בשמחה. שאלות? הצטרפו לערוץ ולקהילה בוואטסאפ למעלה.
 
 <!-- community-links-footer:start -->
 ## 📢 Community · קהילה

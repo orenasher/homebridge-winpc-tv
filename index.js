@@ -1,8 +1,20 @@
+'use strict';
+
 const dgram = require('dgram');
 const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
 
 const PLATFORM_NAME = 'WinPCTV';
 const PLUGIN_NAME = 'homebridge-winpc-tv';
+const VERSION = require('./package.json').version;
+
+const WHATSAPP_CHANNEL = 'https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M';
+
+// Input identifiers. 1-3 keep the numbers used by versions 1.x.
+const IN = { WINDOWS: 1, RESTART: 2, SLEEP: 3, HIBERNATE: 4, LOCK: 5, APP_BASE: 10 };
 
 module.exports = (api) => {
   api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, WinPCTVPlatform);
@@ -13,10 +25,9 @@ class WinPCTVPlatform {
     this.log = log;
     this.config = config || {};
     this.api = api;
+    if (!this.api) return;
     this.Service = api.hap.Service;
     this.Characteristic = api.hap.Characteristic;
-
-    if (!this.api) return;
 
     this.api.on('didFinishLaunching', () => {
       if (!this.config.mac || !this.config.ip) {
@@ -28,6 +39,8 @@ class WinPCTVPlatform {
   }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 class WinPCTVAccessory {
   constructor(platform, cfg) {
     this.platform = platform;
@@ -35,12 +48,23 @@ class WinPCTVAccessory {
     this.api = platform.api;
     this.Service = platform.Service;
     this.Characteristic = platform.Characteristic;
+    this.cfg = cfg;
 
     this.name = cfg.name || 'Windows PC';
     this.mac = cfg.mac;
     this.ip = cfg.ip;
+    // Existing 1.x configs have Airytec credentials and no "mode": keep them working.
+    this.mode = cfg.mode || (cfg.username ? 'legacy' : 'agent');
+
     this.broadcastAddress = cfg.broadcastAddress || '255.255.255.255';
     this.wolPort = cfg.wolPort || 9;
+    this.wolRetries = cfg.wolRetries || 3;
+    this.wolRetryDelayMs = cfg.wolRetryDelayMs || 400;
+    this.wolMaxCycles = cfg.wolMaxCycles || 3;
+    this.wolBootWaitMs = cfg.wolBootWaitMs || (this.mode === 'agent' ? 45000 : 20000);
+    this.httpTimeoutMs = cfg.httpTimeoutMs || 4000;
+
+    // Legacy (Airytec Switch Off) settings
     this.httpPort = cfg.httpPort || 8000;
     this.username = cfg.username;
     this.password = cfg.password;
@@ -48,16 +72,27 @@ class WinPCTVAccessory {
     this.shutdownPath = cfg.shutdownPath || '/?action=System.Shutdown';
     this.restartPath = cfg.restartPath || '/?action=System.Restart';
     this.sleepPath = cfg.sleepPath || '/?action=System.Standby';
-    this.pollInterval = Math.max(15, cfg.pollInterval || 60) * 1000;
-    this.httpTimeoutMs = cfg.httpTimeoutMs || 4000;
 
-    this.wolRetries = cfg.wolRetries || 3;
-    this.wolRetryDelayMs = cfg.wolRetryDelayMs || 400;
-    this.wolMaxCycles = cfg.wolMaxCycles || 3;
-    this.wolBootWaitMs = cfg.wolBootWaitMs || 20000;
+    // Agent settings
+    this.agentPort = cfg.agentPort || 8765;
+    this.listenPort = cfg.listenPort || 8766;
+    this.powerOffAction = cfg.powerOffAction === 'hibernate' ? 'hibernate' : 'shutdown';
+    this.forceShutdown = !!cfg.forceShutdown;
+    this.assumeOffAfterMs = Math.max(0, cfg.assumeOffAfterMinutes || 0) * 60000;
+    this.apps = Array.isArray(cfg.apps) ? cfg.apps.filter((a) => a && a.name && a.target) : [];
 
-    this.currentActive = false;
+    const defaultPoll = this.mode === 'agent' ? 15 : 60;
+    const minPoll = this.mode === 'agent' ? 5 : 15;
+    this.pollInterval = Math.max(minPoll, cfg.pollInterval || defaultPoll) * 1000;
+
+    this.state = 'off'; // 'off' | 'awake' | 'sleep'
     this._wolInProgress = false;
+    this._holdUntil = 0;
+    this._pendingOff = false;
+    this._failures = 0;
+    this._sleepSince = 0;
+    this._volume = 0;
+    this._muted = false;
 
     const uuid = this.api.hap.uuid.generate('homebridge-winpc-tv-' + this.mac);
     this.accessory = new this.api.platformAccessory(this.name, uuid);
@@ -65,213 +100,638 @@ class WinPCTVAccessory {
 
     this._setupTelevisionService();
     this._setupInputSources();
+    if (this.mode === 'agent' && cfg.enableSpeaker !== false) this._setupSpeaker();
 
     this.api.publishExternalAccessories(PLUGIN_NAME, [this.accessory]);
     this.log('[%s] Published as an external Television accessory.', this.name);
+    this.log('[%s] v%s running in %s mode.', this.name, VERSION, this.mode);
+    this.log('[%s] Join the "Smart Home - Apple Home Israel" WhatsApp channel: %s', this.name, WHATSAPP_CHANNEL);
+
+    if (this.mode === 'agent') {
+      this.token = this._loadToken();
+      this._startReceiver();
+    }
 
     this._refreshStatus();
-    setInterval(() => this._refreshStatus(), this.pollInterval);
+    this._timer = setInterval(() => this._refreshStatus(), this.pollInterval);
   }
 
+  // ------------------------------------------------------------------ HomeKit services
+
   _setupTelevisionService() {
+    const C = this.Characteristic;
     const tv = this.accessory.addService(this.Service.Television, this.name, 'tv');
-    tv.setCharacteristic(this.Characteristic.ConfiguredName, this.name);
-    tv.setCharacteristic(this.Characteristic.SleepDiscoveryMode, this.Characteristic.SleepDiscoveryMode.ALWAYS_DISCOVERABLE);
+    tv.setCharacteristic(C.ConfiguredName, this.name);
+    tv.setCharacteristic(C.SleepDiscoveryMode, C.SleepDiscoveryMode.ALWAYS_DISCOVERABLE);
 
-    tv.getCharacteristic(this.Characteristic.Active)
-      .onGet(() => this.currentActive)
-      .onSet((value) => this._setActive(!!value));
+    tv.getCharacteristic(C.Active)
+      .onGet(() => (this.state !== 'off' ? 1 : 0))
+      .onSet((value) => this._onSetActive(!!value));
 
-    tv.getCharacteristic(this.Characteristic.ActiveIdentifier)
-      .onGet(() => this._activeIdentifier || 1)
-      .onSet((value) => this._onSetActiveIdentifier(tv, value));
+    tv.getCharacteristic(C.ActiveIdentifier)
+      .onGet(() => this._stateInput())
+      .onSet((value) => this._onSetActiveIdentifier(value));
+
+    tv.getCharacteristic(C.RemoteKey).onSet((value) => this._onRemoteKey(value));
 
     this.tvService = tv;
-    this._activeIdentifier = 1;
   }
 
   _setupInputSources() {
-    const inputs = [
-      { id: 1, name: 'Windows' },
-      { id: 2, name: 'Restart' },
-      { id: 3, name: 'Sleep' }
-    ];
+    const C = this.Characteristic;
+    const inputs = [{ id: IN.WINDOWS, name: 'Windows', type: C.InputSourceType.OTHER }];
+    if (this.mode === 'agent') {
+      inputs.push({ id: IN.SLEEP, name: 'Sleep', type: C.InputSourceType.OTHER });
+      if (this.cfg.showRestart !== false) inputs.push({ id: IN.RESTART, name: 'Restart', type: C.InputSourceType.OTHER });
+      if (this.cfg.showHibernate !== false) inputs.push({ id: IN.HIBERNATE, name: 'Hibernate', type: C.InputSourceType.OTHER });
+      if (this.cfg.showLock !== false) inputs.push({ id: IN.LOCK, name: 'Lock', type: C.InputSourceType.OTHER });
+      this.apps.forEach((a, i) => inputs.push({ id: IN.APP_BASE + i, name: a.name, type: C.InputSourceType.APPLICATION }));
+    } else {
+      inputs.push({ id: IN.RESTART, name: 'Restart', type: C.InputSourceType.OTHER });
+      inputs.push({ id: IN.SLEEP, name: 'Sleep', type: C.InputSourceType.OTHER });
+    }
+
     for (const inp of inputs) {
       const src = this.accessory.addService(this.Service.InputSource, inp.name, 'input' + inp.id);
-      src.setCharacteristic(this.Characteristic.Identifier, inp.id)
-        .setCharacteristic(this.Characteristic.ConfiguredName, inp.name)
-        .setCharacteristic(this.Characteristic.IsConfigured, this.Characteristic.IsConfigured.CONFIGURED)
-        .setCharacteristic(this.Characteristic.InputSourceType, this.Characteristic.InputSourceType.OTHER)
-        .setCharacteristic(this.Characteristic.CurrentVisibilityState, this.Characteristic.CurrentVisibilityState.SHOWN);
+      src.setCharacteristic(C.Identifier, inp.id)
+        .setCharacteristic(C.ConfiguredName, inp.name)
+        .setCharacteristic(C.IsConfigured, C.IsConfigured.CONFIGURED)
+        .setCharacteristic(C.InputSourceType, inp.type)
+        .setCharacteristic(C.CurrentVisibilityState, C.CurrentVisibilityState.SHOWN);
       this.tvService.addLinkedService(src);
     }
   }
 
-  async _onSetActiveIdentifier(tv, value) {
-    this._activeIdentifier = value;
-    if (!this.currentActive) return;
+  _setupSpeaker() {
+    const C = this.Characteristic;
+    const sp = this.accessory.addService(this.Service.TelevisionSpeaker, this.name + ' Speaker', 'speaker');
+    sp.setCharacteristic(C.Active, C.Active.ACTIVE);
+    sp.setCharacteristic(C.VolumeControlType, C.VolumeControlType.ABSOLUTE);
 
-    if (value === 2) {
-      this.log('[%s] Restart requested via input selection.', this.name);
-      this._httpRequest(this.restartPath).catch((e) => {
-        this.log.warn('[%s] Restart request failed: %s', this.name, e.message);
+    sp.getCharacteristic(C.VolumeSelector).onSet(async (value) => {
+      const delta = value === C.VolumeSelector.INCREMENT ? 0.02 : -0.02;
+      try {
+        const s = await this._agent('/cmd/volstep?delta=' + delta);
+        this._cacheAudio(s);
+      } catch (e) {
+        this.log.warn('[%s] Volume change failed: %s', this.name, e.message);
+      }
+    });
+
+    sp.getCharacteristic(C.Mute)
+      .onGet(() => this._muted)
+      .onSet(async (value) => {
+        try {
+          this._cacheAudio(await this._agent('/cmd/mute?on=' + (value ? 1 : 0)));
+        } catch (e) {
+          this.log.warn('[%s] Mute failed: %s', this.name, e.message);
+        }
       });
-      this._revertToWindowsInput(tv);
-    } else if (value === 3) {
-      this.log('[%s] Sleep requested via input selection.', this.name);
-      this._httpRequest(this.sleepPath).catch((e) => {
-        this.log.warn('[%s] Sleep request failed: %s', this.name, e.message);
+
+    sp.getCharacteristic(C.Volume)
+      .onGet(() => this._volume)
+      .onSet(async (value) => {
+        try {
+          this._cacheAudio(await this._agent('/cmd/volume?level=' + (Number(value) / 100)));
+        } catch (e) {
+          this.log.warn('[%s] Volume failed: %s', this.name, e.message);
+        }
       });
-      this._revertToWindowsInput(tv);
+
+    this.tvService.addLinkedService(sp);
+    this.speakerService = sp;
+  }
+
+  _cacheAudio(s) {
+    if (!s || typeof s.volume !== 'number') return;
+    if (s.volume >= 0) this._volume = Math.round(s.volume * 100);
+    this._muted = !!s.muted;
+    if (this.speakerService) {
+      this.speakerService.updateCharacteristic(this.Characteristic.Volume, this._volume);
+      this.speakerService.updateCharacteristic(this.Characteristic.Mute, this._muted);
     }
   }
 
-  _revertToWindowsInput(tv) {
-    setTimeout(() => {
-      this._activeIdentifier = 1;
-      tv.updateCharacteristic(this.Characteristic.ActiveIdentifier, 1);
-    }, 3000);
+  // ------------------------------------------------------------------ state handling
+
+  _stateInput() {
+    return this.mode === 'agent' && this.state === 'sleep' ? IN.SLEEP : IN.WINDOWS;
   }
 
-  _setActive(desired) {
-    if (desired) {
-      this._wakeWithRetries().catch((e) => {
-        this.log.warn('[%s] Wake process error: %s', this.name, e.message);
-      });
+  _publish() {
+    const C = this.Characteristic;
+    this.tvService.updateCharacteristic(C.Active, this.state !== 'off' ? 1 : 0);
+    this.tvService.updateCharacteristic(C.ActiveIdentifier, this._stateInput());
+  }
+
+  _setState(next, why, force) {
+    const changed = next !== this.state;
+    if (changed) {
+      const label = { off: 'OFF', awake: 'ON (awake)', sleep: 'ASLEEP' }[next];
+      this.log('[%s] State change detected: PC is now %s.%s', this.name, label, why ? ' (' + why + ')' : '');
+      this.state = next;
+      this._failures = 0;
+      if (next === 'sleep') this._sleepSince = Date.now();
+    }
+    if (changed || force) this._publish();
+  }
+
+  _revertInput() {
+    setTimeout(() => this.tvService.updateCharacteristic(this.Characteristic.ActiveIdentifier, this._stateInput()), 3000);
+  }
+
+  // ------------------------------------------------------------------ HomeKit handlers
+
+  _onSetActive(on) {
+    if (on) {
+      if (this.state !== 'off') return;
+      this.log('[%s] Turn ON requested.', this.name);
+      this._powerOn().catch((e) => this.log.warn('[%s] Power on failed: %s', this.name, e.message));
+    } else {
+      if (this.state === 'off') return;
+      this.log('[%s] Turn OFF requested.', this.name);
+      this._powerOff().catch((e) => this.log.warn('[%s] Power off failed: %s', this.name, e.message));
+    }
+  }
+
+  async _onSetActiveIdentifier(value) {
+    if (this.mode === 'legacy') return this._legacyInput(value);
+
+    if (value === IN.WINDOWS) {
+      if (this.state !== 'awake') {
+        this.log('[%s] "Windows" input selected: waking the PC.', this.name);
+        this._powerOn().catch((e) => this.log.warn('[%s] Wake failed: %s', this.name, e.message));
+      }
       return;
     }
-    // Hold off polling while the PC goes down, then verify the real state.
-    this._shutdownUntil = Date.now() + 90000;
-    this._httpRequest(this.shutdownPath)
-      .catch((e) => {
-        this.log('[%s] Shutdown request ended with "%s" (normal while the PC goes down), verifying...', this.name, e.message);
-      })
-      .then(() => this._verifyShutdown())
-      .catch((e) => this.log.warn('[%s] Shutdown verify error: %s', this.name, e.message));
-  }
-
-  async _verifyShutdown() {
-    for (let i = 0; i < 12; i++) {
-      await this._sleep(5000);
-      if (!(await this._checkStatus())) {
-        this._shutdownUntil = 0;
-        this._applyActive(false);
-        this.log('[%s] PC is off (confirmed).', this.name);
-        return;
+    if (value === IN.SLEEP) {
+      if (this.state === 'awake') {
+        this.log('[%s] Sleep requested via input selection.', this.name);
+        try {
+          await this._agent('/cmd/sleep');
+          this._holdUntil = Date.now() + 20000;
+          this._setState('sleep', 'sleep command');
+        } catch (e) {
+          this.log.warn('[%s] Sleep request failed: %s', this.name, e.message);
+          this._revertInput();
+        }
+      } else if (this.state === 'off') {
+        this._revertInput();
       }
+      return;
     }
-    this._shutdownUntil = 0;
-    this.log.warn('[%s] PC still responding 60s after the shutdown request - it did not shut down.', this.name);
-    this._applyActive(true);
+
+    // Everything else is a one-shot command: only when the PC is awake.
+    if (this.state !== 'awake') {
+      this.log.warn('[%s] The PC is not awake, ignoring input %s.', this.name, value);
+      this._revertInput();
+      return;
+    }
+    try {
+      if (value === IN.RESTART) {
+        this.log('[%s] Restart requested via input selection.', this.name);
+        await this._agent('/cmd/restart' + (this.forceShutdown ? '?force=1' : ''));
+      } else if (value === IN.HIBERNATE) {
+        this.log('[%s] Hibernate requested via input selection.', this.name);
+        await this._agent('/cmd/hibernate');
+        this._holdUntil = Date.now() + 20000;
+        this._setState('off', 'hibernate command');
+      } else if (value === IN.LOCK) {
+        this.log('[%s] Lock requested via input selection.', this.name);
+        await this._agent('/cmd/lock');
+      } else if (value >= IN.APP_BASE && this.apps[value - IN.APP_BASE]) {
+        const app = this.apps[value - IN.APP_BASE];
+        this.log('[%s] Launching "%s".', this.name, app.name);
+        await this._agent('/cmd/launch?id=' + (value - IN.APP_BASE));
+      }
+    } catch (e) {
+      this.log.warn('[%s] Command failed: %s', this.name, e.message);
+    }
+    this._revertInput();
   }
 
-  _applyActive(up) {
-    this.currentActive = up;
-    const ch = this.tvService.getCharacteristic(this.Characteristic.Active);
-    const v = up ? 1 : 0;
-    if (ch.value !== v) ch.updateValue(v);
-    if (up && this._activeIdentifier !== 1) {
-      this._activeIdentifier = 1;
-      this.tvService.updateCharacteristic(this.Characteristic.ActiveIdentifier, 1);
+  async _legacyInput(value) {
+    if (this.state === 'off') return;
+    if (value === IN.RESTART) {
+      this.log('[%s] Restart requested via input selection.', this.name);
+      this._httpRequest(this.restartPath).catch((e) => this.log.warn('[%s] Restart request failed: %s', this.name, e.message));
+      this._revertInput();
+    } else if (value === IN.SLEEP) {
+      this.log('[%s] Sleep requested via input selection.', this.name);
+      this._httpRequest(this.sleepPath).catch((e) => this.log.warn('[%s] Sleep request failed: %s', this.name, e.message));
+      this._revertInput();
     }
   }
 
-  async _wakeWithRetries() {
+  async _onRemoteKey(value) {
+    if (this.mode !== 'agent' || this.state !== 'awake') return;
+    const R = this.Characteristic.RemoteKey;
+    const map = {
+      [R.REWIND]: 'prev', [R.FAST_FORWARD]: 'next', [R.NEXT_TRACK]: 'next', [R.PREVIOUS_TRACK]: 'prev',
+      [R.ARROW_UP]: 'up', [R.ARROW_DOWN]: 'down', [R.ARROW_LEFT]: 'left', [R.ARROW_RIGHT]: 'right',
+      [R.SELECT]: 'enter', [R.BACK]: 'back', [R.EXIT]: 'escape', [R.PLAY_PAUSE]: 'playpause',
+      [R.INFORMATION]: 'space'
+    };
+    const key = map[value];
+    if (!key) return;
+    try {
+      await this._agent('/cmd/key?name=' + key);
+    } catch (e) {
+      this.log.warn('[%s] Remote key failed: %s', this.name, e.message);
+    }
+  }
+
+  // ------------------------------------------------------------------ power on / off
+
+  // Probe returns an object when the PC (agent or Airytec) answers, otherwise null.
+  async _probe(timeout) {
+    try {
+      if (this.mode === 'agent') return await this._agent('/state', 'GET', timeout || 2500);
+      await this._checkStatus();
+      return { display: true };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async _waitForPc(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const s = await this._probe(2000);
+      if (s) return s;
+      await sleep(2000);
+    }
+    return null;
+  }
+
+  async _powerOn() {
     if (this._wolInProgress) return;
     this._wolInProgress = true;
-
-    for (let cycle = 1; cycle <= this.wolMaxCycles; cycle++) {
-      this.log('[%s] Wake attempt %d/%d: sending %d magic packet(s)...', this.name, cycle, this.wolMaxCycles, this.wolRetries);
-      for (let i = 0; i < this.wolRetries; i++) {
-        this._sendMagicPacket();
-        await this._sleep(this.wolRetryDelayMs);
+    try {
+      let s = await this._probe();
+      if (!s) {
+        for (let cycle = 1; cycle <= this.wolMaxCycles && !s; cycle++) {
+          this.log('[%s] Wake attempt %d/%d (Wake-on-LAN).', this.name, cycle, this.wolMaxCycles);
+          await this._sendMagicPackets();
+          s = await this._waitForPc(this.wolBootWaitMs);
+        }
       }
-
-      await this._sleep(this.wolBootWaitMs);
-
-      const up = await this._checkStatus();
-      if (up) {
-        this.currentActive = true;
-        this.tvService.updateCharacteristic(this.Characteristic.Active, true);
-        this._activeIdentifier = 1;
-        this.tvService.updateCharacteristic(this.Characteristic.ActiveIdentifier, 1);
-        this.log('[%s] PC is now on (confirmed after cycle %d).', this.name, cycle);
-        this._wolInProgress = false;
+      if (!s) {
+        this.log.warn('[%s] Gave up waking PC.', this.name);
+        this._pendingOff = false;
+        this._setState('off', 'wake failed', true);
         return;
       }
-      this.log('[%s] PC not responding yet after cycle %d.', this.name, cycle);
+      if (this.mode === 'agent') {
+        this._cacheAudio(s);
+        if (s.display === false || this.state === 'sleep') {
+          try {
+            this._cacheAudio(await this._agent('/cmd/wake'));
+          } catch (e) {
+            this.log.warn('[%s] Could not wake the display: %s', this.name, e.message);
+          }
+        }
+      }
+      this._setState('awake', 'wake', true);
+    } finally {
+      this._wolInProgress = false;
+    }
+    if (this._pendingOff) {
+      this._pendingOff = false;
+      await this._powerOff();
+    }
+  }
+
+  async _powerOff() {
+    if (this.state === 'off') return;
+    if (this.state === 'sleep' && this.mode === 'agent') {
+      // A sleeping PC cannot receive the command: wake it first, then switch it off.
+      this.log('[%s] PC is asleep: waking it first, then turning it off.', this.name);
+      this._pendingOff = true;
+      return this._powerOn();
     }
 
-    this.log.warn('[%s] Gave up waking PC after %d cycles.', this.name, this.wolMaxCycles);
-    this._applyActive(false);
-    this._wolInProgress = false;
+    this._holdUntil = Date.now() + 75000;
+    try {
+      if (this.mode === 'agent') {
+        const action = this.powerOffAction;
+        const q = action === 'shutdown' && this.forceShutdown ? '?force=1' : '';
+        await this._agent('/cmd/' + action + q);
+        if (action === 'hibernate') {
+          this._setState('off', 'hibernate command');
+          return;
+        }
+      } else {
+        // Airytec drops the connection while the PC goes down; a timeout here is normal.
+        await this._httpRequest(this.shutdownPath).catch(() => {});
+      }
+    } catch (e) {
+      this._holdUntil = 0;
+      this.log.warn('[%s] Shutdown request failed: %s', this.name, e.message);
+      this._setState('awake', 'shutdown failed', true);
+      return;
+    }
+    await this._verifyOff();
+  }
+
+  // After a shutdown request, make sure the PC really went down (12 checks, 5s apart).
+  async _verifyOff() {
+    let misses = 0;
+    for (let i = 0; i < 12; i++) {
+      await sleep(5000);
+      if (this.state === 'off') { this._holdUntil = 0; return; } // 'shutdown' event arrived
+      const s = await this._probe(2500);
+      misses = s ? 0 : misses + 1;
+      if (misses >= 2) {
+        this._holdUntil = 0;
+        this._setState('off', 'shutdown verified', true);
+        return;
+      }
+    }
+    this._holdUntil = 0;
+    this.log.warn('[%s] PC is still up after the shutdown request (an app may be blocking it).', this.name);
+    this._setState('awake', 'still running', true);
+  }
+
+  async _sendMagicPackets() {
+    for (let i = 0; i < this.wolRetries; i++) {
+      await this._sendMagicPacket();
+      if (i < this.wolRetries - 1) await sleep(this.wolRetryDelayMs);
+    }
   }
 
   _sendMagicPacket() {
-    const macBytes = this.mac.split(/[:-]/).map((h) => parseInt(h, 16));
-    if (macBytes.length !== 6 || macBytes.some(isNaN)) {
-      this.log.warn('[%s] Invalid MAC address: %s', this.name, this.mac);
-      return;
-    }
-    const packet = Buffer.alloc(102);
-    packet.fill(0xff, 0, 6);
-    for (let i = 6; i < 102; i += 6) {
-      Buffer.from(macBytes).copy(packet, i);
-    }
-    const socket = dgram.createSocket('udp4');
-    socket.bind(() => {
-      socket.setBroadcast(true);
-      socket.send(packet, 0, packet.length, this.wolPort, this.broadcastAddress, () => {
-        socket.close();
+    return new Promise((resolve, reject) => {
+      const hex = String(this.mac).replace(/[^0-9a-fA-F]/g, '');
+      if (hex.length !== 12) return reject(new Error('Invalid MAC address: ' + this.mac));
+      const macBuf = Buffer.from(hex, 'hex');
+      const packet = Buffer.alloc(102, 0xff);
+      for (let i = 0; i < 16; i++) macBuf.copy(packet, 6 + i * 6);
+      const sock = dgram.createSocket('udp4');
+      sock.once('error', (err) => { try { sock.close(); } catch (e) { /* ignore */ } reject(err); });
+      sock.bind(() => {
+        sock.setBroadcast(true);
+        sock.send(packet, 0, packet.length, this.wolPort, this.broadcastAddress, (err) => {
+          try { sock.close(); } catch (e) { /* ignore */ }
+          if (err) reject(err); else resolve();
+        });
       });
     });
   }
 
-  async _checkStatus() {
-    try {
-      await this._httpRequest(this.statusPath);
-      return true;
-    } catch (e) {
-      return false;
+  // ------------------------------------------------------------------ polling
+
+  async _refreshStatus(force) {
+    if (this._wolInProgress) return;
+    if (!force && Date.now() < this._holdUntil) return;
+
+    const s = await this._probe(this.mode === 'agent' ? 3000 : undefined);
+    if (s) {
+      this._failures = 0;
+      if (this.mode === 'agent') {
+        this._cacheAudio(s);
+        this._setState(s.display === false ? 'sleep' : 'awake', s.display === false ? 'screen off' : 'agent answered');
+      } else {
+        this._setState('awake');
+      }
+      return;
+    }
+
+    this._failures++;
+    if (this.mode === 'legacy') {
+      this._setState('off');
+    } else if (this.state === 'sleep') {
+      // A sleeping PC does not answer. Keep "asleep" until a power event says otherwise.
+      if (this.assumeOffAfterMs && Date.now() - this._sleepSince > this.assumeOffAfterMs) {
+        this._setState('off', 'asleep for too long');
+      }
+    } else if (this._failures >= 2) {
+      this._setState('off', 'no answer');
     }
   }
 
-  async _refreshStatus() {
-    if (this._wolInProgress || Date.now() < (this._shutdownUntil || 0)) return;
-    const up = await this._checkStatus();
-    if (up !== this.currentActive) {
-      this.log('[%s] State change detected: PC is now %s.', this.name, up ? 'ON' : 'OFF');
-    }
-    this._applyActive(up);
-  }
+  // ------------------------------------------------------------------ HTTP: legacy Airytec
 
-  _httpRequest(path) {
+  _httpRequest(pathAndQuery) {
     return new Promise((resolve, reject) => {
-      const auth = (this.username || this.password)
-        ? Buffer.from(`${this.username || ''}:${this.password || ''}`).toString('base64')
-        : null;
-      const options = {
-        host: this.ip,
-        port: this.httpPort,
-        path,
-        method: 'GET',
-        timeout: this.httpTimeoutMs,
-        headers: auth ? { Authorization: 'Basic ' + auth } : {}
-      };
-      const req = http.request(options, (res) => {
-        res.on('data', () => {});
-        res.on('end', () => {
-          if (res.statusCode && res.statusCode < 400) resolve();
-          else reject(new Error('HTTP ' + res.statusCode));
-        });
+      const headers = {};
+      if (this.username) {
+        headers.Authorization = 'Basic ' + Buffer.from(this.username + ':' + (this.password || '')).toString('base64');
+      }
+      const req = http.request({
+        host: this.ip, port: this.httpPort, path: pathAndQuery, method: 'GET', headers, timeout: this.httpTimeoutMs
+      }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
       });
-      req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
-      req.on('error', (err) => reject(err));
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', reject);
       req.end();
     });
   }
 
-  _sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  async _checkStatus() {
+    const code = await this._httpRequest(this.statusPath);
+    if (code >= 500) throw new Error('HTTP ' + code);
+    return code;
+  }
+
+  // ------------------------------------------------------------------ HTTP: agent
+
+  _agent(pathAndQuery, method, timeout) {
+    return new Promise((resolve, reject) => {
+      const req = http.request({
+        host: this.ip,
+        port: this.agentPort,
+        path: pathAndQuery,
+        method: method || 'POST',
+        headers: { 'X-Token': this.token },
+        timeout: timeout || this.httpTimeoutMs
+      }, (res) => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { data += c; });
+        res.on('end', () => {
+          if (res.statusCode !== 200) return reject(new Error('agent HTTP ' + res.statusCode));
+          try { resolve(JSON.parse(data)); } catch (e) { reject(new Error('bad agent reply')); }
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  // ------------------------------------------------------------------ HTTP: receiver for the Windows agent
+
+  _loadToken() {
+    if (this.cfg.agentToken) return String(this.cfg.agentToken);
+    const file = path.join(this.api.user.persistPath(), 'homebridge-winpc-tv-token.json');
+    try {
+      const t = JSON.parse(fs.readFileSync(file, 'utf8')).token;
+      if (t) return t;
+    } catch (e) { /* first run */ }
+    const token = crypto.randomBytes(12).toString('hex');
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ token }), { mode: 0o600 });
+    } catch (e) {
+      this.log.warn('[%s] Could not save the agent token (%s). Set "agentToken" in the config to keep it stable.', this.name, e.message);
+    }
+    return token;
+  }
+
+  _hostIp() {
+    if (this.cfg.hostIp) return this.cfg.hostIp;
+    const prefix = String(this.ip).split('.').slice(0, 3).join('.') + '.';
+    let first = null;
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const a of list || []) {
+        if (a.family !== 'IPv4' || a.internal) continue;
+        if (a.address.startsWith(prefix)) return a.address;
+        if (!first) first = a.address;
+      }
+    }
+    return first || '127.0.0.1';
+  }
+
+  _keyOk(given) {
+    const a = Buffer.from(String(given || ''));
+    const b = Buffer.from(this.token);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  _startReceiver() {
+    this.server = http.createServer((req, res) => {
+      const send = (code, body, type) => {
+        res.writeHead(code, { 'Content-Type': type || 'application/json' });
+        res.end(body);
+      };
+      let url;
+      try { url = new URL(req.url, 'http://localhost'); } catch (e) { return send(400, '{"ok":false}'); }
+      if (!this._keyOk(url.searchParams.get('key'))) return send(403, '{"ok":false,"error":"forbidden"}');
+
+      if (req.method === 'POST' && url.pathname === '/event') {
+        let body = '';
+        req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const ev = JSON.parse(body).event;
+            this._onEvent(String(ev));
+            send(200, '{"ok":true}');
+          } catch (e) {
+            send(400, '{"ok":false}');
+          }
+        });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/agent.ps1') {
+        try {
+          return send(200, fs.readFileSync(path.join(__dirname, 'agent', 'WinPCTV-Agent.ps1')), 'text/plain; charset=utf-8');
+        } catch (e) {
+          return send(500, '{"ok":false}');
+        }
+      }
+      if (req.method === 'GET' && (url.pathname === '/install.ps1' || url.pathname === '/uninstall.ps1')) {
+        let ip = String(req.socket.localAddress || '').replace(/^::ffff:/, '');
+        if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) ip = this._hostIp();
+        const script = url.pathname === '/install.ps1' ? this._installScript(ip) : this._uninstallScript();
+        return send(200, script, 'text/plain; charset=utf-8');
+      }
+      return send(404, '{"ok":false}');
+    });
+    this.server.on('error', (e) => this.log.error('[%s] Event receiver failed on port %d: %s', this.name, this.listenPort, e.message));
+    this.server.listen(this.listenPort, '0.0.0.0', () => {
+      const ip = this._hostIp();
+      this.log('[%s] Windows helper: on the PC, open PowerShell as Administrator and run:', this.name);
+      this.log('[%s]   irm "http://%s:%d/install.ps1?key=%s" | iex', this.name, ip, this.listenPort, this.token);
+    });
+  }
+
+  _onEvent(ev) {
+    this.log.debug('[%s] Event from the Windows agent: %s', this.name, ev);
+    switch (ev) {
+      case 'sleep':
+      case 'display-off':
+        if (this.state !== 'sleep') this._holdUntil = 0;
+        this._setState('sleep', 'event: ' + ev);
+        break;
+      case 'display-on':
+        this._setState('awake', 'event: display-on');
+        break;
+      case 'shutdown':
+      case 'hibernate':
+        this._holdUntil = 0;
+        this._setState('off', 'event: ' + ev);
+        break;
+      case 'hello':
+      case 'resume':
+        this._refreshStatus(true).catch(() => {});
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------------ Windows scripts served to the PC
+
+  _installScript(piIp) {
+    const q = (s) => String(s).replace(/'/g, "''");
+    const agentConfig = JSON.stringify({
+      port: this.agentPort,
+      token: this.token,
+      pluginUrl: 'http://' + piIp + ':' + this.listenPort,
+      apps: this.apps.map((a) => ({ target: a.target }))
+    });
+    return [
+      "$ErrorActionPreference = 'Stop'",
+      "$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+      "if (-not $isAdmin) { Write-Host 'Please open PowerShell as Administrator (right-click, Run as administrator) and run the command again.' -ForegroundColor Red; return }",
+      "$taskName = 'HomebridgeWinPCTV'",
+      "$dir = Join-Path $env:ProgramData 'HomebridgeWinPCTV'",
+      "$base = 'http://" + q(piIp) + ':' + this.listenPort + "'",
+      "$key = '" + q(this.token) + "'",
+      "$port = " + Number(this.agentPort),
+      "New-Item -ItemType Directory -Force -Path $dir | Out-Null",
+      "Write-Host 'Stopping any previous agent...'",
+      "Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue",
+      "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*HomebridgeWinPCTV*agent.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+      "Write-Host 'Downloading the agent...'",
+      "Invoke-WebRequest -UseBasicParsing -Uri ($base + '/agent.ps1?key=' + $key) -OutFile (Join-Path $dir 'agent.ps1')",
+      "$config = @'",
+      agentConfig,
+      "'@",
+      "[System.IO.File]::WriteAllText((Join-Path $dir 'config.json'), $config, (New-Object System.Text.UTF8Encoding($false)))",
+      "Write-Host 'Opening the firewall for the local network...'",
+      "Get-NetFirewallRule -DisplayName 'Homebridge WinPC TV' -ErrorAction SilentlyContinue | Remove-NetFirewallRule",
+      "New-NetFirewallRule -DisplayName 'Homebridge WinPC TV' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -RemoteAddress LocalSubnet -Profile Any | Out-Null",
+      "Write-Host 'Creating the startup task...'",
+      "$user = $env:USERDOMAIN + '\\' + $env:USERNAME",
+      "$arg = '-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + (Join-Path $dir 'agent.ps1') + '\"'",
+      "$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg",
+      "$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user",
+      "$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest",
+      "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)",
+      "Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null",
+      "Start-ScheduledTask -TaskName $taskName",
+      "Write-Host 'Starting the agent (takes a few seconds)...'",
+      "$ok = $false",
+      "for ($i = 0; $i -lt 15; $i++) { Start-Sleep -Seconds 2; try { $r = Invoke-RestMethod -UseBasicParsing -Uri ('http://127.0.0.1:' + $port + '/state?key=' + $key) -TimeoutSec 3; if ($r.ok) { $ok = $true; break } } catch { } }",
+      "if ($ok) { Write-Host 'Done! The agent is running. Check Apple Home.' -ForegroundColor Green } else { Write-Host ('The agent did not answer. See ' + (Join-Path $dir 'agent.log')) -ForegroundColor Yellow }",
+      ''
+    ].join('\r\n');
+  }
+
+  _uninstallScript() {
+    return [
+      "$ErrorActionPreference = 'SilentlyContinue'",
+      "Stop-ScheduledTask -TaskName 'HomebridgeWinPCTV'",
+      "Unregister-ScheduledTask -TaskName 'HomebridgeWinPCTV' -Confirm:$false",
+      "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*HomebridgeWinPCTV*agent.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
+      "Get-NetFirewallRule -DisplayName 'Homebridge WinPC TV' | Remove-NetFirewallRule",
+      "Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'HomebridgeWinPCTV')",
+      "Write-Host 'The Homebridge WinPC TV agent was removed.' -ForegroundColor Green",
+      ''
+    ].join('\r\n');
   }
 }

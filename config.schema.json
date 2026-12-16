@@ -3,98 +3,219 @@
   "pluginType": "platform",
   "customUi": true,
   "singular": true,
-  "headerDisplay": "Exposes a single Windows PC as a HomeKit Television accessory. Turns on via Wake-on-LAN (with automatic retries) and off/restart/sleep via Airytec Switch Off.",
+  "headerDisplay": "Windows PC as a HomeKit TV: awake / asleep / off, sleep, hibernate, restart, lock, volume, media remote and apps. Needs a small helper on the PC: after saving, look in the Homebridge log for a one-line install command. / מחשב Windows כטלוויזיה ב-HomeKit. נדרש סקריפט קטן במחשב: אחרי השמירה חפשו ביומן של Homebridge שורת התקנה אחת.",
   "schema": {
     "type": "object",
     "properties": {
       "name": {
-        "title": "Name",
+        "title": "Name / שם",
         "type": "string",
+        "description": "Name shown in Apple Home. / השם שיוצג ב-Apple Home.",
         "default": "Windows PC"
       },
       "mac": {
-        "title": "MAC Address",
-        "type": "string"
+        "title": "MAC address / כתובת MAC",
+        "type": "string",
+        "description": "Used for Wake-on-LAN, e.g. 40:C2:BA:BF:90:68. Also keeps the same HomeKit identity. / משמשת ל-Wake-on-LAN ושומרת על אותו אביזר ב-Home."
       },
       "ip": {
-        "title": "IP Address",
-        "type": "string"
+        "title": "PC IP address / כתובת IP של המחשב",
+        "type": "string",
+        "description": "Use a fixed IP (DHCP reservation). / מומלץ IP קבוע."
+      },
+      "mode": {
+        "title": "Mode / מצב",
+        "type": "string",
+        "oneOf": [
+          {
+            "title": "Windows helper (recommended) / סקריפט Windows (מומלץ)",
+            "enum": [
+              "agent"
+            ]
+          },
+          {
+            "title": "Airytec Switch Off (old) / Airytec (ישן)",
+            "enum": [
+              "legacy"
+            ]
+          }
+        ],
+        "description": "Leave empty: Airytec if a username is set (old configs), otherwise Windows helper. / ריק: Airytec אם הוגדר שם משתמש (הגדרות ישנות), אחרת סקריפט Windows."
+      },
+      "powerOffAction": {
+        "title": "When turned off in Home / בכיבוי מ-Home",
+        "type": "string",
+        "default": "shutdown",
+        "oneOf": [
+          {
+            "title": "Shut down / כיבוי מלא",
+            "enum": [
+              "shutdown"
+            ]
+          },
+          {
+            "title": "Hibernate / תרדמת",
+            "enum": [
+              "hibernate"
+            ]
+          }
+        ]
+      },
+      "forceShutdown": {
+        "title": "Force shutdown / כיבוי בכפייה",
+        "type": "boolean",
+        "default": false,
+        "description": "Close apps that block shutdown (unsaved work is lost). / סוגר אפליקציות שחוסמות כיבוי (עבודה שלא נשמרה תאבד)."
+      },
+      "showRestart": {
+        "title": "Show Restart input / הצג כניסה 'Restart'",
+        "type": "boolean",
+        "default": true
+      },
+      "showHibernate": {
+        "title": "Show Hibernate input / הצג כניסה 'Hibernate'",
+        "type": "boolean",
+        "default": true
+      },
+      "showLock": {
+        "title": "Show Lock input / הצג כניסה 'Lock'",
+        "type": "boolean",
+        "default": true
+      },
+      "enableSpeaker": {
+        "title": "Volume and mute / עוצמת קול והשתקה",
+        "type": "boolean",
+        "default": true,
+        "description": "Adds the speaker to the TV so the iPhone volume buttons work. / מוסיף רמקול כדי שכפתורי עוצמת הקול באייפון יעבדו."
+      },
+      "apps": {
+        "title": "Apps as TV inputs / אפליקציות ככניסות",
+        "type": "array",
+        "description": "Each app becomes an input. Target: a program path or a link such as steam://open/bigpicture. Re-run the install command after changing. / כל אפליקציה הופכת לכניסה. יעד: נתיב לתוכנה או קישור. אחרי שינוי יש להריץ שוב את פקודת ההתקנה.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "Name / שם",
+              "type": "string",
+              "description": "Shown in Home, e.g. Steam"
+            },
+            "target": {
+              "title": "Target / יעד",
+              "type": "string",
+              "description": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+            }
+          },
+          "required": [
+            "name",
+            "target"
+          ]
+        }
+      },
+      "pollInterval": {
+        "title": "Poll interval, seconds / מרווח בדיקה בשניות",
+        "type": "integer",
+        "default": 15,
+        "description": "Agent mode default 15, Airytec default 60. / ברירת מחדל 15 (סקריפט) או 60 (Airytec).",
+        "minimum": 5
+      },
+      "agentPort": {
+        "title": "Helper port on the PC / פורט הסקריפט במחשב",
+        "type": "integer",
+        "default": 8765
+      },
+      "listenPort": {
+        "title": "Homebridge listening port / פורט האזנה ב-Homebridge",
+        "type": "integer",
+        "default": 8766,
+        "description": "The Windows helper reports power events here. / הסקריפט מדווח לכאן על שינה והתעוררות."
+      },
+      "hostIp": {
+        "title": "Homebridge IP (optional) / IP של Homebridge (אופציונלי)",
+        "type": "string",
+        "description": "Only if the detected address is wrong. / רק אם הכתובת שזוהתה שגויה."
+      },
+      "agentToken": {
+        "title": "Secret token (optional) / מפתח סודי (אופציונלי)",
+        "type": "string",
+        "description": "Generated automatically. Change it only if you need a fixed one. / נוצר אוטומטית."
+      },
+      "assumeOffAfterMinutes": {
+        "title": "Treat long sleep as OFF, minutes / שינה ארוכה נחשבת כבוי (דקות)",
+        "type": "integer",
+        "default": 0,
+        "description": "0 = never. A sleeping PC cannot answer, so after this time without any event it is shown as off. / 0 = לעולם לא."
       },
       "username": {
-        "title": "Airytec Username",
+        "title": "Airytec username / שם משתמש Airytec",
         "type": "string"
       },
       "password": {
-        "title": "Airytec Password",
+        "title": "Airytec password / סיסמת Airytec",
         "type": "string"
       },
       "httpPort": {
-        "title": "Airytec Port",
+        "title": "Airytec port / פורט Airytec",
         "type": "integer",
         "default": 8000
       },
-      "pollInterval": {
-        "title": "Poll Interval (seconds)",
-        "type": "integer",
-        "default": 60,
-        "minimum": 15
-      },
       "broadcastAddress": {
-        "title": "Broadcast Address",
+        "title": "Broadcast address / כתובת שידור",
         "type": "string",
         "default": "255.255.255.255"
       },
       "wolPort": {
-        "title": "Wake-on-LAN Port",
+        "title": "Wake-on-LAN port / פורט WOL",
         "type": "integer",
         "default": 9
       },
-      "statusPath": {
-        "title": "Status Path",
-        "type": "string",
-        "default": "/"
-      },
-      "shutdownPath": {
-        "title": "Shutdown Path",
-        "type": "string",
-        "default": "/?action=System.Shutdown"
-      },
-      "restartPath": {
-        "title": "Restart Path",
-        "type": "string",
-        "default": "/?action=System.Restart"
-      },
-      "sleepPath": {
-        "title": "Sleep Path",
-        "type": "string",
-        "default": "/?action=System.Standby"
-      },
-      "httpTimeoutMs": {
-        "title": "HTTP Timeout (ms)",
-        "type": "integer",
-        "default": 4000
-      },
       "wolRetries": {
-        "title": "Magic Packets per Attempt",
+        "title": "Magic packets per attempt / חבילות בכל ניסיון",
         "type": "integer",
         "default": 3,
         "minimum": 1
       },
       "wolRetryDelayMs": {
-        "title": "Delay Between Packets (ms)",
+        "title": "Delay between packets, ms / השהיה בין חבילות",
         "type": "integer",
         "default": 400
       },
       "wolMaxCycles": {
-        "title": "Max Wake Attempts",
+        "title": "Max wake attempts / מספר ניסיונות הדלקה",
         "type": "integer",
         "default": 3,
         "minimum": 1
       },
       "wolBootWaitMs": {
-        "title": "Wait Before Retry (ms)",
+        "title": "Wait per attempt, ms / המתנה לכל ניסיון",
         "type": "integer",
-        "default": 20000
+        "default": 20000,
+        "description": "Default 45000 in helper mode (the PC must boot and sign in). / ברירת מחדל 45000 במצב סקריפט."
+      },
+      "httpTimeoutMs": {
+        "title": "HTTP timeout, ms / זמן המתנה ל-HTTP",
+        "type": "integer",
+        "default": 4000
+      },
+      "statusPath": {
+        "title": "Airytec status path",
+        "type": "string",
+        "default": "/"
+      },
+      "shutdownPath": {
+        "title": "Airytec shutdown path",
+        "type": "string",
+        "default": "/?action=System.Shutdown"
+      },
+      "restartPath": {
+        "title": "Airytec restart path",
+        "type": "string",
+        "default": "/?action=System.Restart"
+      },
+      "sleepPath": {
+        "title": "Airytec sleep path",
+        "type": "string",
+        "default": "/?action=System.Standby"
       }
     },
     "required": [
@@ -106,26 +227,54 @@
     "name",
     "mac",
     "ip",
-    "username",
-    "password",
-    "httpPort",
-    "pollInterval",
+    "mode",
     {
       "type": "fieldset",
+      "title": "Controls / שליטה",
       "expandable": true,
-      "title": "Advanced",
+      "expanded": true,
       "items": [
-        "broadcastAddress",
-        "wolPort",
+        "powerOffAction",
+        "forceShutdown",
+        "showRestart",
+        "showHibernate",
+        "showLock",
+        "enableSpeaker",
+        "apps"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Airytec (old mode only) / Airytec (מצב ישן בלבד)",
+      "expandable": true,
+      "items": [
+        "username",
+        "password",
+        "httpPort",
         "statusPath",
         "shutdownPath",
         "restartPath",
-        "sleepPath",
-        "httpTimeoutMs",
+        "sleepPath"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced / מתקדם",
+      "expandable": true,
+      "items": [
+        "pollInterval",
+        "agentPort",
+        "listenPort",
+        "hostIp",
+        "agentToken",
+        "assumeOffAfterMinutes",
+        "broadcastAddress",
+        "wolPort",
         "wolRetries",
         "wolRetryDelayMs",
         "wolMaxCycles",
-        "wolBootWaitMs"
+        "wolBootWaitMs",
+        "httpTimeoutMs"
       ]
     }
   ]
