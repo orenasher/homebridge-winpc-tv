@@ -36,9 +36,10 @@ Your Windows PC as a **HomeKit Television**: Wake-on-LAN to turn it on, and a sm
 |---|---|
 | Fully off (shut down / hibernated) | TV **off** |
 | Awake | TV **on**, input **Windows** |
-| Asleep (Windows sleep or screen off) | TV **on**, input **Sleep** |
+| Screen off (Windows still running) | TV **on**, input **Screen off** |
+| Asleep (Windows sleep) | TV **on**, input **Sleep** |
 
-Inputs are also buttons: **Sleep**, **Restart**, **Hibernate**, **Lock**, and your own **apps**. The iPhone volume buttons control volume and mute. The Remote in Control Center sends play/pause, next/previous, arrows, select and back to the PC.
+Inputs are also buttons: **Screen off** (turns off only the monitor), **Sleep**, **Restart**, **Hibernate**, **Lock**, and your own **apps**. The iPhone volume buttons control volume and mute. The Remote in Control Center sends play/pause, next/previous, arrows, select and back to the PC.
 
 ### Step by step
 1. **Install the plugin** in Homebridge UI (search `homebridge-winpc-tv`), or run `sudo npm install -g homebridge-winpc-tv --unsafe-perm`.
@@ -56,6 +57,9 @@ Inputs are also buttons: **Sleep**, **Restart**, **Hibernate**, **Lock**, and yo
 - **Waking from sleep needs the network to stay alive.** If waking fails, in the adapter's Advanced tab enable *Wake on Magic Packet*.
 - **Turning on from fully off** needs Windows to sign in by itself, because the helper starts at sign-in (use automatic sign-in, or accept that the helper starts after you sign in).
 - A PC that is **asleep cannot answer**, so Home keeps "Sleep" until the PC reports it woke up or shut down. If you hibernate by hand and Home still says Sleep, set **Treat long sleep as OFF** in Advanced.
+
+### Updating from 2.0
+After updating the plugin to 2.1, **run the install command from step 4 again** on the PC, so the helper learns the new Screen off command. Until then the Homebridge log shows a reminder.
 
 ### Apps as inputs
 In settings add apps (name + program path or a link like `steam://open/bigpicture`). Run the install command again after changing apps.
@@ -81,9 +85,10 @@ Free and made with love. If it helps you, [PayPal](https://paypal.me/orenasher) 
 |---|---|
 | כבוי לגמרי (כיבוי / תרדמת) | טלוויזיה **כבויה** |
 | ער | טלוויזיה **דולקת**, כניסה **Windows** |
-| ישן (שינה של Windows או מסך כבוי) | טלוויזיה **דולקת**, כניסה **Sleep** |
+| מסך כבוי (Windows ממשיך לעבוד) | טלוויזיה **דולקת**, כניסה **Screen off** |
+| ישן (שינה של Windows) | טלוויזיה **דולקת**, כניסה **Sleep** |
 
-גם הכניסות הן כפתורים: **Sleep**, **Restart**, **Hibernate**, **Lock** ו**אפליקציות** משלכם. כפתורי עוצמת הקול באייפון שולטים בעוצמה ובהשתקה. השלט במרכז הבקרה שולח למחשב ניגון/השהיה, הבא/קודם, חיצים, אישור וחזרה.
+גם הכניסות הן כפתורים: **Screen off** (מכבה רק את המסך), **Sleep**, **Restart**, **Hibernate**, **Lock** ו**אפליקציות** משלכם. כפתורי עוצמת הקול באייפון שולטים בעוצמה ובהשתקה. השלט במרכז הבקרה שולח למחשב ניגון/השהיה, הבא/קודם, חיצים, אישור וחזרה.
 
 ### שלב אחרי שלב
 1. **התקינו את הפלאגין** ב-Homebridge UI (חפשו `homebridge-winpc-tv`), או הריצו `sudo npm install -g homebridge-winpc-tv --unsafe-perm`.
@@ -101,6 +106,9 @@ Free and made with love. If it helps you, [PayPal](https://paypal.me/orenasher) 
 - **התעוררות משינה דורשת שהרשת תישאר חיה.** אם ההתעוררות לא עובדת, בלשונית Advanced של כרטיס הרשת הפעילו *Wake on Magic Packet*.
 - **הדלקה ממצב כבוי לגמרי** דורשת ש-Windows תיכנס לחשבון לבד, כי הסקריפט מתחיל בכניסה (הפעילו כניסה אוטומטית, או שהסקריפט יתחיל רק אחרי שתיכנסו).
 - מחשב **ישן לא יכול לענות**, ולכן Home נשאר ב-Sleep עד שהמחשב מדווח שהתעורר או כבה. אם עשיתם תרדמת ידנית ו-Home עדיין אומר Sleep, הגדירו ב-Advanced **שינה ארוכה נחשבת כבוי**.
+
+### עדכון מגרסה 2.0
+אחרי שמעדכנים את הפלאגין ל-2.1, **מריצים שוב במחשב את פקודת ההתקנה משלב 4**, כדי שהסקריפט יכיר את פקודת Screen off החדשה. עד אז מופיעה תזכורת ביומן של Homebridge.
 
 ### אפליקציות ככניסות
 בהגדרות מוסיפים אפליקציות (שם + נתיב לתוכנה או קישור כמו `steam://open/bigpicture`). אחרי שינוי אפליקציות מריצים שוב את פקודת ההתקנה.

@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "customUi": true,
   "singular": true,
-  "headerDisplay": "Windows PC as a HomeKit TV: awake / asleep / off, sleep, hibernate, restart, lock, volume, media remote and apps. Needs a small helper on the PC: after saving, look in the Homebridge log for a one-line install command. / מחשב Windows כטלוויזיה ב-HomeKit. נדרש סקריפט קטן במחשב: אחרי השמירה חפשו ביומן של Homebridge שורת התקנה אחת.",
+  "headerDisplay": "Windows PC as a HomeKit TV: awake / screen off / asleep / off, screen off, sleep, hibernate, restart, lock, volume, media remote and apps. Needs a small helper on the PC: after saving, look in the Homebridge log for a one-line install command. / מחשב Windows כטלוויזיה ב-HomeKit. נדרש סקריפט קטן במחשב: אחרי השמירה חפשו ביומן של Homebridge שורת התקנה אחת.",
   "schema": {
     "type": "object",
     "properties": {
@@ -66,6 +66,12 @@
         "type": "boolean",
         "default": false,
         "description": "Close apps that block shutdown (unsaved work is lost). / סוגר אפליקציות שחוסמות כיבוי (עבודה שלא נשמרה תאבד)."
+      },
+      "showScreenOff": {
+        "title": "Show Screen off input / הצג כניסה 'Screen off'",
+        "type": "boolean",
+        "default": true,
+        "description": "Turns off only the monitor; Windows keeps running. Home shows 'Screen off' while the screen is dark. / מכבה רק את המסך, Windows ממשיך לעבוד. ב-Home תופיע הכניסה 'Screen off' כשהמסך כבוי."
       },
       "showRestart": {
         "title": "Show Restart input / הצג כניסה 'Restart'",
@@ -236,6 +242,7 @@
       "items": [
         "powerOffAction",
         "forceShutdown",
+        "showScreenOff",
         "showRestart",
         "showHibernate",
         "showLock",

@@ -1,6 +1,6 @@
-# Homebridge WinPC TV - Windows helper agent (v2.0.0)
+# Homebridge WinPC TV - Windows helper agent (v2.1.0)
 # Runs in the user session at logon (installed by install.ps1 served by the plugin).
-# Reports awake/asleep state, receives commands (sleep, hibernate, shutdown, restart,
+# Reports awake/screen off/asleep state, receives commands (screen off, sleep, hibernate, shutdown, restart,
 # lock, volume, mute, media keys, launch apps) and pushes power events to Homebridge.
 # This file is ASCII only on purpose (Windows PowerShell 5.1 reads it as ANSI).
 
@@ -124,6 +124,9 @@ namespace WinPCTV
 
         [DllImport("powrprof.dll")]
         public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+
+        [DllImport("user32.dll")]
+        public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid PowerSettingGuid, int Flags);
@@ -438,6 +441,12 @@ namespace WinPCTV
                 }
                 if (path == "/cmd/lock") { Later(delegate () { Native.LockWorkStation(); }); return "{\"ok\":true}"; }
                 if (path == "/cmd/wake") { WakeDisplay(); return StateJson(); }
+                if (path == "/cmd/screenoff")
+                {
+                    // WM_SYSCOMMAND / SC_MONITORPOWER / 2 = monitors off. Windows stays awake.
+                    Later(delegate () { Native.PostMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); });
+                    return "{\"ok\":true}";
+                }
 
                 if (path == "/cmd/volume")
                 {
@@ -545,4 +554,4 @@ namespace WinPCTV
 
 Add-Type -TypeDefinition $source -ReferencedAssemblies System.Windows.Forms, System.Drawing
 
-[WinPCTV.Agent]::Run([int]$cfg.port, [string]$cfg.token, [string]$cfg.pluginUrl, [string[]]$apps, '2.0.0', $logPath)
+[WinPCTV.Agent]::Run([int]$cfg.port, [string]$cfg.token, [string]$cfg.pluginUrl, [string[]]$apps, '2.1.0', $logPath)

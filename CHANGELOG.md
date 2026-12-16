@@ -1,5 +1,16 @@
 # Changelog · מה חדש
 
+## 2.1.0
+
+- 🖥️ **New "Screen off" input:** turns off only the monitor while Windows keeps running (downloads, music and remote access go on). Pick **Windows** again, or move the mouse, to turn the screen back on.
+- 🔎 **Four states in Apple Home:** off, awake (**Windows**), screen off (**Screen off**) and real Windows sleep (**Sleep**), so you can see the difference between a dark screen and a sleeping PC.
+- 🔔 **Reminder in the log** when the helper on the PC is older than the plugin. After updating, run the install command on the PC once more.
+- ⚙️ New setting **Show Screen off input** (on by default).
+- 🖥️ **כניסה חדשה "Screen off":** מכבה רק את המסך, ו-Windows ממשיך לעבוד (הורדות, מוזיקה וגישה מרחוק ממשיכות). בוחרים שוב **Windows**, או מזיזים את העכבר, כדי להדליק את המסך.
+- 🔎 **ארבעה מצבים ב-Apple Home:** כבוי, ער (**Windows**), מסך כבוי (**Screen off**) ושינה אמיתית של Windows (**Sleep**), כך שרואים את ההבדל בין מסך כבוי למחשב ישן.
+- 🔔 **תזכורת ביומן** כשהסקריפט במחשב ישן יותר מהפלאגין. אחרי העדכון מריצים במחשב את פקודת ההתקנה פעם נוספת.
+- ⚙️ הגדרה חדשה **Show Screen off input** (פעילה כברירת מחדל).
+
 ## 2.0.0
 
 - ✨ **Three real states in Apple Home:** fully off = TV off; awake = TV on with input **Windows**; asleep (screen off or Windows sleep) = TV on with input **Sleep**.

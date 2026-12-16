@@ -14,7 +14,7 @@ const VERSION = require('./package.json').version;
 const WHATSAPP_CHANNEL = 'https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M';
 
 // Input identifiers. 1-3 keep the numbers used by versions 1.x.
-const IN = { WINDOWS: 1, RESTART: 2, SLEEP: 3, HIBERNATE: 4, LOCK: 5, APP_BASE: 10 };
+const IN = { WINDOWS: 1, RESTART: 2, SLEEP: 3, HIBERNATE: 4, LOCK: 5, SCREEN_OFF: 6, APP_BASE: 10 };
 
 module.exports = (api) => {
   api.registerPlatform(PLUGIN_NAME, PLATFORM_NAME, WinPCTVPlatform);
@@ -85,7 +85,8 @@ class WinPCTVAccessory {
     const minPoll = this.mode === 'agent' ? 5 : 15;
     this.pollInterval = Math.max(minPoll, cfg.pollInterval || defaultPoll) * 1000;
 
-    this.state = 'off'; // 'off' | 'awake' | 'sleep'
+    this.state = 'off'; // 'off' | 'awake' | 'screenoff' | 'sleep'
+    this._agentVersionWarned = false;
     this._wolInProgress = false;
     this._holdUntil = 0;
     this._pendingOff = false;
@@ -141,6 +142,7 @@ class WinPCTVAccessory {
     const C = this.Characteristic;
     const inputs = [{ id: IN.WINDOWS, name: 'Windows', type: C.InputSourceType.OTHER }];
     if (this.mode === 'agent') {
+      if (this.cfg.showScreenOff !== false) inputs.push({ id: IN.SCREEN_OFF, name: 'Screen off', type: C.InputSourceType.OTHER });
       inputs.push({ id: IN.SLEEP, name: 'Sleep', type: C.InputSourceType.OTHER });
       if (this.cfg.showRestart !== false) inputs.push({ id: IN.RESTART, name: 'Restart', type: C.InputSourceType.OTHER });
       if (this.cfg.showHibernate !== false) inputs.push({ id: IN.HIBERNATE, name: 'Hibernate', type: C.InputSourceType.OTHER });
@@ -215,7 +217,24 @@ class WinPCTVAccessory {
   // ------------------------------------------------------------------ state handling
 
   _stateInput() {
-    return this.mode === 'agent' && this.state === 'sleep' ? IN.SLEEP : IN.WINDOWS;
+    if (this.mode !== 'agent') return IN.WINDOWS;
+    if (this.state === 'sleep') return IN.SLEEP;
+    if (this.state === 'screenoff') return this.cfg.showScreenOff !== false ? IN.SCREEN_OFF : IN.SLEEP;
+    return IN.WINDOWS;
+  }
+
+  // The PC answers (helper running) in these states.
+  _reachable() {
+    return this.state === 'awake' || this.state === 'screenoff';
+  }
+
+  // Helpers installed before 2.1 do not know the newer commands: ask to re-run the install command.
+  _checkAgentVersion(s) {
+    if (this._agentVersionWarned || !s || !s.version) return;
+    if (s.version !== VERSION) {
+      this._agentVersionWarned = true;
+      this.log.warn('[%s] The Windows helper on the PC is version %s, the plugin is %s. Run the install command again on the PC to update it.', this.name, s.version, VERSION);
+    }
   }
 
   _publish() {
@@ -227,7 +246,7 @@ class WinPCTVAccessory {
   _setState(next, why, force) {
     const changed = next !== this.state;
     if (changed) {
-      const label = { off: 'OFF', awake: 'ON (awake)', sleep: 'ASLEEP' }[next];
+      const label = { off: 'OFF', awake: 'ON (awake)', screenoff: 'ON (screen off)', sleep: 'ASLEEP' }[next];
       this.log('[%s] State change detected: PC is now %s.%s', this.name, label, why ? ' (' + why + ')' : '');
       this.state = next;
       this._failures = 0;
@@ -264,8 +283,25 @@ class WinPCTVAccessory {
       }
       return;
     }
-    if (value === IN.SLEEP) {
+    if (value === IN.SCREEN_OFF) {
       if (this.state === 'awake') {
+        this.log('[%s] Screen off requested via input selection.', this.name);
+        try {
+          await this._agent('/cmd/screenoff');
+          this._holdUntil = Date.now() + 8000;
+          this._setState('screenoff', 'screen off command');
+        } catch (e) {
+          this.log.warn('[%s] Screen off failed: %s%s', this.name, e.message,
+            /HTTP 404/.test(e.message) ? ' (the helper on the PC is older than 2.1: run the install command again)' : '');
+          this._revertInput();
+        }
+      } else if (this.state !== 'screenoff') {
+        this._revertInput();
+      }
+      return;
+    }
+    if (value === IN.SLEEP) {
+      if (this._reachable()) {
         this.log('[%s] Sleep requested via input selection.', this.name);
         try {
           await this._agent('/cmd/sleep');
@@ -281,8 +317,8 @@ class WinPCTVAccessory {
       return;
     }
 
-    // Everything else is a one-shot command: only when the PC is awake.
-    if (this.state !== 'awake') {
+    // Everything else is a one-shot command: only when the PC answers.
+    if (!this._reachable()) {
       this.log.warn('[%s] The PC is not awake, ignoring input %s.', this.name, value);
       this._revertInput();
       return;
@@ -302,6 +338,10 @@ class WinPCTVAccessory {
       } else if (value >= IN.APP_BASE && this.apps[value - IN.APP_BASE]) {
         const app = this.apps[value - IN.APP_BASE];
         this.log('[%s] Launching "%s".', this.name, app.name);
+        if (this.state === 'screenoff') {
+          await this._agent('/cmd/wake').catch(() => {});
+          this._setState('awake', 'app launch');
+        }
         await this._agent('/cmd/launch?id=' + (value - IN.APP_BASE));
       }
     } catch (e) {
@@ -384,7 +424,8 @@ class WinPCTVAccessory {
       }
       if (this.mode === 'agent') {
         this._cacheAudio(s);
-        if (s.display === false || this.state === 'sleep') {
+        this._checkAgentVersion(s);
+        if (s.display === false || this.state === 'sleep' || this.state === 'screenoff') {
           try {
             this._cacheAudio(await this._agent('/cmd/wake'));
           } catch (e) {
@@ -490,7 +531,9 @@ class WinPCTVAccessory {
       this._failures = 0;
       if (this.mode === 'agent') {
         this._cacheAudio(s);
-        this._setState(s.display === false ? 'sleep' : 'awake', s.display === false ? 'screen off' : 'agent answered');
+        this._checkAgentVersion(s);
+        // The helper answered, so Windows is not asleep: a dark display means "screen off".
+        this._setState(s.display === false ? 'screenoff' : 'awake', s.display === false ? 'screen off' : 'agent answered');
       } else {
         this._setState('awake');
       }
@@ -500,6 +543,9 @@ class WinPCTVAccessory {
     this._failures++;
     if (this.mode === 'legacy') {
       this._setState('off');
+    } else if (this.state === 'screenoff') {
+      // The screen was off and now the PC stopped answering: Windows most likely went to sleep.
+      this._setState('sleep', 'no answer while screen off');
     } else if (this.state === 'sleep') {
       // A sleeping PC does not answer. Keep "asleep" until a power event says otherwise.
       if (this.assumeOffAfterMs && Date.now() - this._sleepSince > this.assumeOffAfterMs) {
@@ -652,9 +698,13 @@ class WinPCTVAccessory {
     this.log.debug('[%s] Event from the Windows agent: %s', this.name, ev);
     switch (ev) {
       case 'sleep':
-      case 'display-off':
         if (this.state !== 'sleep') this._holdUntil = 0;
-        this._setState('sleep', 'event: ' + ev);
+        this._setState('sleep', 'event: sleep');
+        break;
+      case 'display-off':
+        // Windows often turns the screen off on its way to sleep: never step back from "asleep".
+        if (this.state === 'sleep' || this.state === 'off') break;
+        this._setState('screenoff', 'event: display-off');
         break;
       case 'display-on':
         this._setState('awake', 'event: display-on');
