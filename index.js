@@ -1,5 +1,14 @@
 'use strict';
 
+// A port must be a whole number from 1024 to 65535. Anything else falls back to the default instead of crashing Homebridge.
+function validPort(value, fallback, name, log, who) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  if (Number.isInteger(n) && n >= 1024 && n <= 65535) return n;
+  if (log && log.warn) log.warn('[%s] %s "%s" is not valid (use a whole number from 1024 to 65535) - using %d instead', who, name, value, fallback);
+  return fallback;
+}
+
 const dgram = require('dgram');
 const http = require('http');
 const fs = require('fs');
@@ -74,8 +83,8 @@ class WinPCTVAccessory {
     this.sleepPath = cfg.sleepPath || '/?action=System.Standby';
 
     // Agent settings
-    this.agentPort = cfg.agentPort || 8765;
-    this.listenPort = cfg.listenPort || 8766;
+    this.agentPort = validPort(cfg.agentPort, 8765, 'agentPort', this.log, this.name);
+    this.listenPort = validPort(cfg.listenPort, 8766, 'listenPort', this.log, this.name);
     this.powerOffAction = cfg.powerOffAction === 'hibernate' ? 'hibernate' : 'shutdown';
     this.forceShutdown = !!cfg.forceShutdown;
     this.assumeOffAfterMs = Math.max(0, cfg.assumeOffAfterMinutes || 0) * 60000;
@@ -687,11 +696,15 @@ class WinPCTVAccessory {
       return send(404, '{"ok":false}');
     });
     this.server.on('error', (e) => this.log.error('[%s] Event receiver failed on port %d: %s', this.name, this.listenPort, e.message));
-    this.server.listen(this.listenPort, '0.0.0.0', () => {
-      const ip = this._hostIp();
-      this.log('[%s] Windows helper: on the PC, open PowerShell as Administrator and run:', this.name);
-      this.log('[%s]   irm "http://%s:%d/install.ps1?key=%s" | iex', this.name, ip, this.listenPort, this.token);
-    });
+    try {
+      this.server.listen(this.listenPort, '0.0.0.0', () => {
+        const ip = this._hostIp();
+        this.log('[%s] Windows helper: on the PC, open PowerShell as Administrator and run:', this.name);
+        this.log('[%s]   irm "http://%s:%d/install.ps1?key=%s" | iex', this.name, ip, this.listenPort, this.token);
+      });
+    } catch (e) {
+      this.log.error('[%s] Could not start the event receiver on port %d: %s', this.name, this.listenPort, e.message);
+    }
   }
 
   _onEvent(ev) {

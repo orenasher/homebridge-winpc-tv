@@ -128,12 +128,16 @@
       "agentPort": {
         "title": "Helper port on the PC / פורט הסקריפט במחשב",
         "type": "integer",
-        "default": 8765
+        "default": 8765,
+        "minimum": 1024,
+        "maximum": 65535
       },
       "listenPort": {
         "title": "Homebridge listening port / פורט האזנה ב-Homebridge",
         "type": "integer",
         "default": 8766,
+        "minimum": 1024,
+        "maximum": 65535,
         "description": "The Windows helper reports power events here. / הסקריפט מדווח לכאן על שינה והתעוררות."
       },
       "hostIp": {

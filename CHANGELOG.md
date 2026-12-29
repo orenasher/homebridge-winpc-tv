@@ -1,5 +1,10 @@
 # Changelog · מה חדש
 
+## 2.1.1
+
+- 🛡️ **Safer port settings.** `listenPort` and `agentPort` now accept only whole numbers from 1024 to 65535, both in the settings screen and in the code. An invalid value (for example 70000) no longer stops Homebridge: the plugin logs a warning and uses the default port instead.
+- 🛡️ **הגדרות פורט בטוחות יותר.** `listenPort` ו-`agentPort` מקבלים עכשיו רק מספרים שלמים בין 1024 ל-65535, גם במסך ההגדרות וגם בקוד. ערך לא תקין (למשל 70000) כבר לא עוצר את Homebridge: הפלאגין כותב אזהרה ביומן ומשתמש בפורט ברירת המחדל.
+
 ## 2.1.0
 
 - 🖥️ **New "Screen off" input:** turns off only the monitor while Windows keeps running (downloads, music and remote access go on). Pick **Windows** again, or move the mouse, to turn the screen back on.
