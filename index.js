@@ -19,6 +19,8 @@ const crypto = require('crypto');
 const PLATFORM_NAME = 'WinPCTV';
 const PLUGIN_NAME = 'homebridge-winpc-tv';
 const VERSION = require('./package.json').version;
+// Version of agent/WinPCTV-Agent.ps1. Bump only when the Windows helper itself changes.
+const AGENT_VERSION = '2.1.0';
 
 const WHATSAPP_CHANNEL = 'https://whatsapp.com/channel/0029VaLzt1m77qVO7DFHaY2M';
 
@@ -240,9 +242,9 @@ class WinPCTVAccessory {
   // Helpers installed before 2.1 do not know the newer commands: ask to re-run the install command.
   _checkAgentVersion(s) {
     if (this._agentVersionWarned || !s || !s.version) return;
-    if (s.version !== VERSION) {
+    if (s.version !== AGENT_VERSION) {
       this._agentVersionWarned = true;
-      this.log.warn('[%s] The Windows helper on the PC is version %s, the plugin is %s. Run the install command again on the PC to update it.', this.name, s.version, VERSION);
+      this.log.warn('[%s] The Windows helper on the PC is version %s, this plugin needs %s. Copy the install command from the plugin settings and run it again on the PC.', this.name, s.version, AGENT_VERSION);
     }
   }
 
@@ -650,6 +652,15 @@ class WinPCTVAccessory {
     return first || '127.0.0.1';
   }
 
+  _saveInstallInfo(hostIp) {
+    const file = path.join(this.api.user.persistPath(), 'homebridge-winpc-tv-install.json');
+    try {
+      fs.writeFileSync(file, JSON.stringify({ hostIp, listenPort: this.listenPort, mode: this.mode }), { mode: 0o600 });
+    } catch (e) {
+      this.log.warn('[%s] Could not save the install details for the settings screen (%s).', this.name, e.message);
+    }
+  }
+
   _keyOk(given) {
     const a = Buffer.from(String(given || ''));
     const b = Buffer.from(this.token);
@@ -698,9 +709,10 @@ class WinPCTVAccessory {
     this.server.on('error', (e) => this.log.error('[%s] Event receiver failed on port %d: %s', this.name, this.listenPort, e.message));
     try {
       this.server.listen(this.listenPort, '0.0.0.0', () => {
-        const ip = this._hostIp();
-        this.log('[%s] Windows helper: on the PC, open PowerShell as Administrator and run:', this.name);
-        this.log('[%s]   irm "http://%s:%d/install.ps1?key=%s" | iex', this.name, ip, this.listenPort, this.token);
+        // The install command holds the secret key, so it is never written to the log.
+        // The settings screen reads this file and shows the command there.
+        this._saveInstallInfo(this._hostIp());
+        this.log('[%s] Windows helper: copy the install command from Homebridge UI > Plugins > Homebridge WinPC TV > Settings, then run it on the PC in an Administrator PowerShell.', this.name);
       });
     } catch (e) {
       this.log.error('[%s] Could not start the event receiver on port %d: %s', this.name, this.listenPort, e.message);

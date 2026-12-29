@@ -1,5 +1,16 @@
 # Changelog · מה חדש
 
+## 2.1.2
+
+- 🔒 **The secret key no longer appears in the Homebridge log.** The Windows helper install command, which holds the key, now lives in the settings screen: open the plugin settings, press **Show the command**, then **Copy**. Logs you share for help stay safe.
+- 🗑️ The command that removes the helper is in the same box, under **Remove the helper**.
+- 🌐 The new box is in English with a switch to Hebrew. Nothing changes for a helper that is already installed.
+- 🔧 The "helper is outdated" reminder now appears only when the helper itself really changed, so a helper from 2.1.0 does not need reinstalling.
+- 🔒 **המפתח הסודי כבר לא מופיע ביומן של Homebridge.** פקודת ההתקנה של סקריפט ה-Windows, שכוללת את המפתח, נמצאת עכשיו במסך ההגדרות: פותחים את הגדרות הפלאגין, לוחצים **הצג את הפקודה** ואז **העתק**. יומנים שאתם משתפים כשאתם מבקשים עזרה נשארים בטוחים.
+- 🗑️ גם הפקודה שמסירה את הסקריפט נמצאת באותה תיבה, תחת **הסרת הסקריפט**.
+- 🌐 התיבה החדשה באנגלית, עם מעבר לעברית. סקריפט שכבר מותקן במחשב ממשיך לעבוד בלי שינוי.
+- 🔧 התזכורת "הסקריפט לא מעודכן" מופיעה עכשיו רק כשהסקריפט עצמו באמת השתנה, כך שסקריפט מגרסה 2.1.0 לא צריך התקנה מחדש.
+
 ## 2.1.1
 
 - 🛡️ **Safer port settings.** `listenPort` and `agentPort` now accept only whole numbers from 1024 to 65535, both in the settings screen and in the code. An invalid value (for example 70000) no longer stops Homebridge: the plugin logs a warning and uses the default port instead.

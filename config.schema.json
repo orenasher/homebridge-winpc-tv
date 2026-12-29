@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "customUi": true,
   "singular": true,
-  "headerDisplay": "Windows PC as a HomeKit TV: awake / screen off / asleep / off, screen off, sleep, hibernate, restart, lock, volume, media remote and apps. Needs a small helper on the PC: after saving, look in the Homebridge log for a one-line install command. / מחשב Windows כטלוויזיה ב-HomeKit. נדרש סקריפט קטן במחשב: אחרי השמירה חפשו ביומן של Homebridge שורת התקנה אחת.",
+  "headerDisplay": "Windows PC as a HomeKit TV: awake / screen off / asleep / off, screen off, sleep, hibernate, restart, lock, volume, media remote and apps. Needs a small helper on the PC: after saving and restarting, copy the one-line install command from the box at the top of this settings screen. / מחשב Windows כטלוויזיה ב-HomeKit. נדרש סקריפט קטן במחשב: אחרי שמירה והפעלה מחדש, העתיקו את שורת ההתקנה מהתיבה בראש מסך ההגדרות.",
   "schema": {
     "type": "object",
     "properties": {
