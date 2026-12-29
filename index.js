@@ -1,11 +1,12 @@
 'use strict';
 
 // A port must be a whole number from 1024 to 65535. Anything else falls back to the default instead of crashing Homebridge.
-function validPort(value, fallback, name, log, who) {
+function validPort(value, fallback, name, log, who, min) {
+  const lo = min || 1024;
   if (value === undefined || value === null || value === '') return fallback;
   const n = Number(value);
-  if (Number.isInteger(n) && n >= 1024 && n <= 65535) return n;
-  if (log && log.warn) log.warn('[%s] %s "%s" is not valid (use a whole number from 1024 to 65535) - using %d instead', who, name, value, fallback);
+  if (Number.isInteger(n) && n >= lo && n <= 65535) return n;
+  if (log && log.warn) log.warn('[%s] %s "%s" is not valid (use a whole number from %d to 65535) - using %d instead', who, name, value, lo, fallback);
   return fallback;
 }
 
@@ -68,7 +69,8 @@ class WinPCTVAccessory {
     this.mode = cfg.mode || (cfg.username ? 'legacy' : 'agent');
 
     this.broadcastAddress = cfg.broadcastAddress || '255.255.255.255';
-    this.wolPort = cfg.wolPort || 9;
+    // Wake-on-LAN commonly uses port 7 or 9, so ports below 1024 are fine here.
+    this.wolPort = validPort(cfg.wolPort, 9, 'wolPort', this.log, this.name, 1);
     this.wolRetries = cfg.wolRetries || 3;
     this.wolRetryDelayMs = cfg.wolRetryDelayMs || 400;
     this.wolMaxCycles = cfg.wolMaxCycles || 3;
@@ -274,6 +276,7 @@ class WinPCTVAccessory {
 
   _onSetActive(on) {
     if (on) {
+      this._pendingOff = false; // a new ON request cancels a waiting "wake, then turn off"
       if (this.state !== 'off') return;
       this.log('[%s] Turn ON requested.', this.name);
       this._powerOn().catch((e) => this.log.warn('[%s] Power on failed: %s', this.name, e.message));
@@ -288,6 +291,7 @@ class WinPCTVAccessory {
     if (this.mode === 'legacy') return this._legacyInput(value);
 
     if (value === IN.WINDOWS) {
+      this._pendingOff = false;
       if (this.state !== 'awake') {
         this.log('[%s] "Windows" input selected: waking the PC.', this.name);
         this._powerOn().catch((e) => this.log.warn('[%s] Wake failed: %s', this.name, e.message));
@@ -418,6 +422,7 @@ class WinPCTVAccessory {
   async _powerOn() {
     if (this._wolInProgress) return;
     this._wolInProgress = true;
+    let woke = false;
     try {
       let s = await this._probe();
       if (!s) {
@@ -429,7 +434,6 @@ class WinPCTVAccessory {
       }
       if (!s) {
         this.log.warn('[%s] Gave up waking PC.', this.name);
-        this._pendingOff = false;
         this._setState('off', 'wake failed', true);
         return;
       }
@@ -445,13 +449,18 @@ class WinPCTVAccessory {
         }
       }
       this._setState('awake', 'wake', true);
+      woke = true;
+    } catch (e) {
+      this.log.warn('[%s] Wake failed: %s', this.name, e.message);
+      this._setState('off', 'wake error', true);
     } finally {
       this._wolInProgress = false;
     }
-    if (this._pendingOff) {
-      this._pendingOff = false;
-      await this._powerOff();
-    }
+    // "Wake, then turn off" only right after this wake succeeded. On any failure it is
+    // dropped, so a later, unrelated wake never switches the PC off by surprise.
+    const turnOff = woke && this._pendingOff;
+    this._pendingOff = false;
+    if (turnOff) await this._powerOff();
   }
 
   async _powerOff() {

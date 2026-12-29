@@ -177,7 +177,9 @@
       "wolPort": {
         "title": "Wake-on-LAN port / פורט WOL",
         "type": "integer",
-        "default": 9
+        "default": 9,
+        "minimum": 1,
+        "maximum": 65535
       },
       "wolRetries": {
         "title": "Magic packets per attempt / חבילות בכל ניסיון",

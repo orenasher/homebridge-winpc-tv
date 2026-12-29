@@ -1,5 +1,12 @@
 # Changelog · מה חדש
 
+## 2.1.3
+
+- 🛡️ **A wrong Wake-on-LAN port can no longer stop Homebridge.** A port outside 1–65535 is ignored with a warning in the log, and the default (9) is used.
+- 🔧 **No surprise shutdowns.** When you turn off a sleeping PC, the plugin wakes it first and then shuts it down. If that wake fails, the request is now cancelled, so the next time the PC wakes up it stays on. Turning the TV on in Home also cancels a waiting shutdown.
+- 🛡️ **פורט Wake-on-LAN שגוי כבר לא עוצר את Homebridge.** פורט מחוץ לטווח 1–65535 לא נלקח בחשבון: מופיעה אזהרה ביומן, ונעשה שימוש בברירת המחדל (9).
+- 🔧 **בלי כיבויים מפתיעים.** כשמכבים מחשב ישן, הפלאגין מעיר אותו קודם ואז מכבה. אם ההערה נכשלת, הבקשה מבוטלת עכשיו, כך שבפעם הבאה שהמחשב מתעורר הוא נשאר דלוק. גם הדלקה של הטלוויזיה ב-Home מבטלת כיבוי שממתין.
+
 ## 2.1.2
 
 - 🔒 **The secret key no longer appears in the Homebridge log.** The Windows helper install command, which holds the key, now lives in the settings screen: open the plugin settings, press **Show the command**, then **Copy**. Logs you share for help stay safe.
