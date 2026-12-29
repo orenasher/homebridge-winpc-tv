@@ -1,7 +1,7 @@
 {
   "displayName": "Homebridge WinPC TV",
   "name": "homebridge-winpc-tv",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "Windows PC as a HomeKit Television: awake / screen off / asleep / off status, screen off, sleep, hibernate, restart, lock, volume, media remote and app launching. Wake-on-LAN plus a small Windows helper.",
   "license": "MIT",
   "main": "index.js",

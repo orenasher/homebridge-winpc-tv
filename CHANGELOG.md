@@ -1,5 +1,10 @@
 # Changelog · מה חדש
 
+## 2.1.5
+
+- 🎨 **A new icon:** a glowing monitor with a power button and a sleep moon, in deep blue and purple. Nothing changes in how the plugin works.
+- 🎨 **אייקון חדש:** מסך זוהר עם כפתור הפעלה וירח שינה, בגווני כחול וסגול. בפעולת הפלאגין לא השתנה כלום.
+
 ## 2.1.4
 
 - ⏻ **Turned the PC on by mistake? Turn it off right away.** "Turn off" in Home now works while the PC is still waking up: the plugin remembers it and shuts the PC down as soon as it is awake.
