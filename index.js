@@ -103,6 +103,7 @@ class WinPCTVAccessory {
     this._wolInProgress = false;
     this._holdUntil = 0;
     this._pendingOff = false;
+    this._ignoreSleepUntil = 0;
     this._failures = 0;
     this._sleepSince = 0;
     this._volume = 0;
@@ -281,6 +282,13 @@ class WinPCTVAccessory {
       this.log('[%s] Turn ON requested.', this.name);
       this._powerOn().catch((e) => this.log.warn('[%s] Power on failed: %s', this.name, e.message));
     } else {
+      if (this._wolInProgress) {
+        // Still waking a PC that was off (state is "off" until it answers): remember the request
+        // and turn the PC off as soon as it is awake, so a wake by mistake can be undone.
+        this._pendingOff = true;
+        this.log('[%s] Turn OFF requested while the PC is still waking: it will be turned off once it is awake.', this.name);
+        return;
+      }
       if (this.state === 'off') return;
       this.log('[%s] Turn OFF requested.', this.name);
       this._powerOff().catch((e) => this.log.warn('[%s] Power off failed: %s', this.name, e.message));
@@ -345,6 +353,7 @@ class WinPCTVAccessory {
       } else if (value === IN.HIBERNATE) {
         this.log('[%s] Hibernate requested via input selection.', this.name);
         await this._agent('/cmd/hibernate');
+        this._afterHibernate();
         this._holdUntil = Date.now() + 20000;
         this._setState('off', 'hibernate command');
       } else if (value === IN.LOCK) {
@@ -479,6 +488,7 @@ class WinPCTVAccessory {
         const q = action === 'shutdown' && this.forceShutdown ? '?force=1' : '';
         await this._agent('/cmd/' + action + q);
         if (action === 'hibernate') {
+          this._afterHibernate();
           this._setState('off', 'hibernate command');
           return;
         }
@@ -728,10 +738,17 @@ class WinPCTVAccessory {
     }
   }
 
+  // Ignore the "sleep" event that Windows sends on its way into hibernation.
+  _afterHibernate() {
+    this._ignoreSleepUntil = Date.now() + 120000;
+  }
+
   _onEvent(ev) {
     this.log.debug('[%s] Event from the Windows agent: %s', this.name, ev);
     switch (ev) {
       case 'sleep':
+        // Windows also reports "suspend" while it hibernates: that PC is off, not asleep.
+        if (this.state === 'off' && Date.now() < this._ignoreSleepUntil) break;
         if (this.state !== 'sleep') this._holdUntil = 0;
         this._setState('sleep', 'event: sleep');
         break;
@@ -746,10 +763,14 @@ class WinPCTVAccessory {
       case 'shutdown':
       case 'hibernate':
         this._holdUntil = 0;
+        if (ev === 'hibernate') this._afterHibernate();
         this._setState('off', 'event: ' + ev);
         break;
-      case 'hello':
       case 'resume':
+        this._ignoreSleepUntil = 0;
+        this._refreshStatus(true).catch(() => {});
+        break;
+      case 'hello':
         this._refreshStatus(true).catch(() => {});
         break;
       default:

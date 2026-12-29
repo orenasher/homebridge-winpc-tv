@@ -1,5 +1,12 @@
 # Changelog · מה חדש
 
+## 2.1.4
+
+- ⏻ **Turned the PC on by mistake? Turn it off right away.** "Turn off" in Home now works while the PC is still waking up: the plugin remembers it and shuts the PC down as soon as it is awake.
+- 🌙 **Hibernate shows as off.** Right after a hibernate command, the "sleep" signal Windows sends on its way down is ignored, so the TV in Home stays off instead of switching to "asleep".
+- ⏻ **הדלקתם את המחשב בטעות? אפשר לכבות מיד.** "כיבוי" ב-Home עובד עכשיו גם בזמן שהמחשב עדיין מתעורר: הפלאגין זוכר את הבקשה ומכבה את המחשב ברגע שהוא ער.
+- 🌙 **תרדמת מוצגת ככבוי.** מיד אחרי פקודת תרדמת, הפלאגין מתעלם מאות ה"שינה" ש-Windows שולח בדרך לכיבוי, כך שהטלוויזיה ב-Home נשארת כבויה ולא עוברת ל"ישן".
+
 ## 2.1.3
 
 - 🛡️ **A wrong Wake-on-LAN port can no longer stop Homebridge.** A port outside 1–65535 is ignored with a warning in the log, and the default (9) is used.
